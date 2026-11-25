@@ -205,6 +205,21 @@ class EnLaGrilla(unittest.TestCase):
         o = procesar.descartar_repetidas([{**base, "vector": {"bbox_vector": [0, 0, 9, 9], "rechazo_2a1": False}}])
         self.assertEqual(o[0]["descarte"], "sobre_tope_nodos")
 
+    def test_options_discarded_before_are_not_simplified(self):
+        rgb = grilla_con_anillos(4)
+        rgb[100:200, 50:350] = 0              # q1: 300x100, 3:1 -> rechazo_2a1
+        rgb[150:350, C:C + 200] = 0           # q2: llega al borde izquierdo del cuadrante, que da al corte
+        rgb[C + 150:C + 350, 0:200] = 0       # q3: llega al borde izquierdo de la grilla (exterior)
+        with mock.patch.object(simplificar, "simplificar", wraps=simplificar.simplificar) as espia:
+            ops = procesar.procesar_grilla(png(rgb), "simple")["opciones"]
+        self.assertEqual([o["descarte"] for o in ops], ["rechazo_2a1", "toca_corte", "toca_borde_ext", None])
+        self.assertEqual(espia.call_count, 1)
+        self.assertIs(espia.call_args.args[1], ops[3]["svg"])
+        for o in ops[:3]:
+            self.assertIsNotNone(o["svg"])
+            self.assertEqual((o["simplificacion"], o["svg_entrega"]), (None, None))
+        self.assertIs(ops[3]["svg_entrega"], ops[3]["simplificacion"]["svg"])
+
     def test_detail_is_validated(self):
         with self.assertRaisesRegex(ValueError, "detail desconocido: 'otro'"):
             procesar.procesar_grilla(png(grilla_con_anillos(1)), "otro")

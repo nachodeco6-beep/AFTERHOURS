@@ -23,7 +23,8 @@ Las demas banderas de raster (gris, negro, fondo, color) se informan y no descar
 
 `svg` y `vector` son el trazo de vtracer con VTRACER_ARGS (la paridad con L0). Lo que se entrega es `svg_entrega`: en
 `simple`, el SVG simplificado (el mismo si ya estaba dentro del tope); en `detailed`, el trazo sin tocar (su tope se
-mide en L1).
+mide en L1). En `simple` solo se simplifican las opciones que no se descartaron antes por sin_simbolo, toca_corte,
+toca_borde_ext o rechazo_2a1: esas quedan con `simplificacion` y `svg_entrega` en None (no se entregan).
 """
 
 import io
@@ -390,9 +391,9 @@ def medir_simbolo(recorte):
 
 
 # ----- Una grilla. ----- #
-def procesar_cuadrante(rgb, q, detail):
-    """Una opcion: raster, recorte, SVG, medidas, huella y, en `simple`, la simplificacion de nodos (paso 4). Sin
-    simbolo: sin recorte, SVG, vector, dHash ni simplificacion."""
+def procesar_cuadrante(rgb, q):
+    """Una opcion: raster, recorte, SVG, medidas y huella. Sin simbolo: sin recorte, SVG, vector ni dHash. La
+    simplificacion de nodos (paso 4) se hace despues, en simplificar_opciones."""
     raster, conservada = analizar_cuadrante(rgb, q)
     opcion = {"q": q, "sin_simbolo": raster["bbox"] is None, "raster": raster, "recorte": None, "svg": None,
               "vector": None, "dhash": None, "simplificacion": None, "svg_entrega": None}
@@ -400,10 +401,18 @@ def procesar_cuadrante(rgb, q, detail):
         recorte = imagen_recorte(conservada, raster["bbox"])
         svg, vector = medir_simbolo(recorte)
         opcion.update(recorte=recorte, svg=svg, vector=vector, dhash=vector["dhash"], svg_entrega=svg)
-        if detail == "simple":
-            simple = S.simplificar(recorte, svg)
-            opcion.update(simplificacion=simple, svg_entrega=simple["svg"])
     return opcion
+
+
+def simplificar_opciones(opciones):
+    """Paso 4, en `simple`: simplifica (en el lugar) solo las opciones sin un motivo de descarte previo; las otras no
+    se entregan y quedan sin simplificacion ni svg_entrega."""
+    for opcion in opciones:
+        if motivo_descarte(opcion) is None:
+            simple = S.simplificar(opcion["recorte"], opcion["svg"])
+            opcion.update(simplificacion=simple, svg_entrega=simple["svg"])
+        else:
+            opcion["svg_entrega"] = None
 
 
 def motivo_descarte(opcion):
@@ -449,6 +458,8 @@ def procesar_grilla(datos, detail):
         raise ValueError(f"detail desconocido: {detail!r} (se esperaba uno de {DETAILS})")
     with Image.open(io.BytesIO(datos)) as imagen:
         partes = cuadrantes(imagen)
-    opciones = [procesar_cuadrante(rgb, q, detail) for q, rgb in enumerate(partes, start=1)]
+    opciones = [procesar_cuadrante(rgb, q) for q, rgb in enumerate(partes, start=1)]
+    if detail == "simple":
+        simplificar_opciones(opciones)
     mal = any(o["raster"]["vacio"] or o["raster"]["toca_corte"] for o in opciones)
     return {"mal_formada": mal, "opciones": descartar_repetidas(opciones)}
