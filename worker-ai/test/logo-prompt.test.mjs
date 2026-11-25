@@ -1,0 +1,136 @@
+// Tests for the logo's image prompt (W6, step 2), against the real logo_prompt.json and schema. Run with «npm test».
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { buildLogoPrompt, fillTemplate, LOGO_PROMPT } from '../src/logo-prompt.ts'
+
+const SCHEMA = JSON.parse(readFileSync(new URL('../../shared/ai/brandbook.schema.json', import.meta.url), 'utf8'))
+const LOGO_PROPS = SCHEMA.anyOf[0].properties.logo.properties
+const RAW = JSON.parse(readFileSync(new URL('../../shared/ai/logo_prompt.json', import.meta.url), 'utf8'))
+
+// The longest subject and style the schema allows.
+const SUBJECT = `a watering can ${'z'.repeat(LOGO_PROPS.subject.maxLength - 15)}`
+const STYLE = `woodcut ${'q'.repeat(LOGO_PROPS.style.maxLength - 8)}`
+
+function allCases() {
+  const cases = []
+  for (const stroke of LOGO_PROPS.stroke.enum)
+    for (const shape of LOGO_PROPS.shape.enum)
+      for (const detail of LOGO_PROPS.detail.enum) cases.push({ stroke, shape, detail })
+  return cases
+}
+
+const placeholders = (template) => [...template.matchAll(/\{(\w+)\}/g)].map((m) => m[1])
+
+function strings(value) {
+  if (typeof value === 'string') return [value]
+  if (value && typeof value === 'object') return Object.values(value).flatMap(strings)
+  return []
+}
+
+test('the module uses the file as is, with the limits of the plan', () => {
+  assert.deepEqual(LOGO_PROMPT, RAW)
+  assert.equal(LOGO_PROMPT.clip_max_tokens, 75)
+  assert.equal(LOGO_PROMPT.prompt_max_chars, 2048)
+  assert.equal(LOGO_PROMPT.provisional, true)
+})
+
+test('there is one phrase per value of the schema, no more and no less', () => {
+  for (const field of ['stroke', 'shape', 'detail']) {
+    assert.deepEqual(Object.keys(LOGO_PROMPT[field]), LOGO_PROPS[field].enum, field)
+    for (const text of Object.values(LOGO_PROMPT[field])) assert.ok(text.trim().length > 0, field)
+  }
+})
+
+test('stroke and shape go in the prefix; subject, style and detail in the tail', () => {
+  assert.deepEqual(placeholders(LOGO_PROMPT.prefijo), ['stroke', 'shape'])
+  assert.deepEqual(placeholders(LOGO_PROMPT.cola), ['subject', 'style', 'detail'])
+})
+
+test('no text of the file asks for fine strokes (in L0, 90 % came out too fine)', () => {
+  const texts = strings(RAW)
+  assert.equal(texts.length, 12) // nota, prefijo, cola y las 9 frases
+  for (const text of texts) {
+    assert.doesNotMatch(text, /\b(fine|thin|delicate|hairline)\b/i, text)
+  }
+})
+
+test('the 24 cases: prefix first, subject after it, and at most 2048 characters with the longest fields', () => {
+  const cases = allCases()
+  assert.equal(cases.length, 24)
+  const prompts = new Set()
+  for (const c of cases) {
+    const out = buildLogoPrompt({ ...c, subject: SUBJECT, style: STYLE })
+    const label = JSON.stringify(c)
+    assert.equal(out.prompt, `${out.prefijo} ${out.cola}`, label)
+    assert.ok(out.prompt.startsWith(out.prefijo), label)
+    assert.ok(!out.prefijo.includes('watering'), label)
+    assert.ok(out.prompt.indexOf(SUBJECT) > out.prefijo.length, label)
+    assert.ok(out.prompt.length <= 2048, label)
+    prompts.add(out.prompt)
+  }
+  assert.equal(prompts.size, 24)
+})
+
+test('each phrase appears in its own case and in no other, in its part of the prompt', () => {
+  for (const c of allCases()) {
+    const out = buildLogoPrompt({ ...c, subject: 'a kettle', style: 'woodcut' })
+    for (const [field, part, other] of [['stroke', 'prefijo', 'cola'], ['shape', 'prefijo', 'cola'],
+      ['detail', 'cola', 'prefijo']]) {
+      for (const [value, text] of Object.entries(LOGO_PROMPT[field])) {
+        assert.equal(out[part].includes(text), value === c[field], `${field}=${value} en ${JSON.stringify(c)}`)
+        assert.ok(!out[other].includes(text), `${field}=${value} fuera de lugar`)
+      }
+    }
+  }
+})
+
+test('one case, word by word', () => {
+  const out = buildLogoPrompt({
+    subject: 'a watering can tilted to one side.', style: ' woodcut, soft corners ', stroke: 'heavy', shape: 'wide',
+    detail: 'detailed',
+  })
+  assert.equal(out.prefijo, '2x2 grid of four different logo symbols. very thick uniform strokes. compact wide '
+    + 'silhouette, at most twice as wide as tall. Solid black on pure white, flat, no text, no letters, no frame, '
+    + 'centered with margin.')
+  assert.equal(out.cola, 'Subject: a watering can tilted to one side. Style: woodcut, soft corners. Rich interior '
+    + 'detail with clean, solid shapes. Recognizable at 16x16 pixels.')
+})
+
+test('an unknown value is an error, also an inherited key', () => {
+  const ok = { subject: 'a kettle', style: 'woodcut', stroke: 'bold', shape: 'round', detail: 'simple' }
+  assert.throws(() => buildLogoPrompt({ ...ok, stroke: 'thin' }), /logo\.stroke: valor desconocido 'thin'/)
+  assert.throws(() => buildLogoPrompt({ ...ok, shape: 'oval' }), /logo\.shape: valor desconocido 'oval'/)
+  assert.throws(() => buildLogoPrompt({ ...ok, detail: 'medium' }), /logo\.detail: valor desconocido 'medium'/)
+  assert.throws(() => buildLogoPrompt({ ...ok, stroke: 'toString' }), /logo\.stroke: valor desconocido/)
+})
+
+test('model text stays literal: no $ patterns, no placeholders filled twice', () => {
+  const out = buildLogoPrompt({ subject: "a $& sign and {style} and $'", style: '{detail}', stroke: 'bold',
+    shape: 'round', detail: 'simple' })
+  assert.ok(out.cola.startsWith("Subject: a $& sign and {style} and $'. Style: {detail}. Minimal detail"), out.cola)
+})
+
+test('a final period or space is not doubled, and a field that is only periods is an error', () => {
+  const base = { style: 'woodcut', stroke: 'bold', shape: 'round', detail: 'simple' }
+  assert.ok(buildLogoPrompt({ ...base, subject: 'a kettle. ' }).cola.startsWith('Subject: a kettle. Style: woodcut. '))
+  assert.ok(buildLogoPrompt({ ...base, subject: 'a kettle...' }).cola.startsWith('Subject: a kettle. Style: '))
+  assert.throws(() => buildLogoPrompt({ ...base, subject: ' ... ' }), /logo\.subject: esta vacio/)
+  assert.throws(() => buildLogoPrompt({ ...base, subject: 'a kettle', style: '.' }), /logo\.style: esta vacio/)
+})
+
+test('the 2048-character limit: exactly 2048 passes, 2049 is an error', () => {
+  const base = { style: 'woodcut', stroke: 'heavy', shape: 'tall', detail: 'detailed' }
+  const fixed = buildLogoPrompt({ ...base, subject: 'a' }).prompt.length - 1
+  const at = buildLogoPrompt({ ...base, subject: 'a'.repeat(2048 - fixed) })
+  assert.equal(at.prompt.length, 2048)
+  assert.throws(() => buildLogoPrompt({ ...base, subject: 'a'.repeat(2049 - fixed) }),
+    /El prompt del logo mide 2049 caracteres \(maximo 2048\)/)
+})
+
+test('a template with a placeholder that has no value is an error, not left in the prompt', () => {
+  assert.equal(fillTemplate('{a} and {b}.', { a: '1', b: '2' }), '1 and 2.')
+  assert.throws(() => fillTemplate('{a} and {c}.', { a: '1', b: '2' }),
+    /La plantilla del logo tiene un placeholder desconocido: \{c\}/)
+  assert.throws(() => fillTemplate('{constructor}', {}), /placeholder desconocido: \{constructor\}/)
+})
