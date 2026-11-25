@@ -1,0 +1,1314 @@
+{
+ "descripcion": "W6 paso 5: casos de svg_editable y de normalizar. Lo leen modal-logo/tests/test_editable.py y tests/svgEditable.test.ts; los dos tienen que dar exactamente estas salidas. Cada caso de `casos` aplica sus `reemplazos` sobre `base` (cada `buscar` tiene que estar exactamente 1 vez).",
+ "base": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\" width=\"10\" height=\"10\" data-ah-version=\"1\" data-ah-variante=\"simbolo\">\n  <g id=\"ah-simbolo\" data-ah-caso=\"cuadrado\" data-ah-dhash=\"0123456789abcdef\" data-ah-textura=\"clean\" data-ah-tamano=\"grande\">\n    <path id=\"ah-simbolo-01\" d=\"M1 1 L9 1 L9 9 L1 9 Z\" fill=\"#000000\" fill-rule=\"evenodd\"/>\n  </g>\n</svg>\n",
+ "casos": [
+  {
+   "nombre": "bueno",
+   "reemplazos": [],
+   "opciones": {},
+   "violaciones": []
+  },
+  {
+   "nombre": "bueno con el fill esperado",
+   "reemplazos": [],
+   "opciones": {
+    "fill": "#000000"
+   },
+   "violaciones": []
+  },
+  {
+   "nombre": "bueno con el fill esperado en mayusculas",
+   "reemplazos": [
+    [
+     "fill=\"#000000\"",
+     "fill=\"#abcdef\""
+    ]
+   ],
+   "opciones": {
+    "fill": "#ABCDEF"
+   },
+   "violaciones": []
+  },
+  {
+   "nombre": "bueno con textura rough",
+   "reemplazos": [
+    [
+     "data-ah-textura=\"clean\"",
+     "data-ah-textura=\"rough\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": []
+  },
+  {
+   "nombre": "bueno con declaracion xml",
+   "reemplazos": [
+    [
+     "<svg ",
+     "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg "
+    ]
+   ],
+   "opciones": {},
+   "violaciones": []
+  },
+  {
+   "nombre": "bueno con title primero",
+   "reemplazos": [
+    [
+     ">\n  <g id=\"ah-simbolo\"",
+     ">\n  <title>A &amp; B</title>\n  <g id=\"ah-simbolo\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": []
+  },
+  {
+   "nombre": "bueno con width y height escalados",
+   "reemplazos": [
+    [
+     "width=\"10\" height=\"10\"",
+     "width=\"20\" height=\"20\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": []
+  },
+  {
+   "nombre": "bueno con comillas simples",
+   "reemplazos": [
+    [
+     "fill=\"#000000\"",
+     "fill='#000000'"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": []
+  },
+  {
+   "nombre": "bueno en el tope de nodos",
+   "reemplazos": [],
+   "opciones": {
+    "tope_nodos": 4
+   },
+   "violaciones": []
+  },
+  {
+   "nombre": "bueno con el nombre como contornos",
+   "reemplazos": [
+    [
+     "</svg>",
+     "  <g id=\"ah-nombre\" data-ah-tratamiento=\"mayusculas-amplio\"><path id=\"ah-nombre-01\" data-ah-glifo=\"A\" d=\"M0 0 L1 0 L1 1 Z\" fill=\"#000000\"/></g>\n</svg>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": []
+  },
+  {
+   "nombre": "bueno chico con trazo",
+   "reemplazos": [
+    [
+     "data-ah-tamano=\"grande\">",
+     "data-ah-tamano=\"chico\">"
+    ],
+    [
+     " fill-rule=\"evenodd\"/>",
+     " fill-rule=\"evenodd\" stroke=\"#000000\" stroke-width=\"0.5\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": []
+  },
+  {
+   "nombre": "bueno chico sin trazo",
+   "reemplazos": [
+    [
+     "data-ah-tamano=\"grande\">",
+     "data-ah-tamano=\"chico\">"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": []
+  },
+  {
+   "nombre": "fill distinto del esperado",
+   "reemplazos": [],
+   "opciones": {
+    "fill": "#ffffff"
+   },
+   "violaciones": [
+    "fill_esperado:ah-simbolo-01"
+   ]
+  },
+  {
+   "nombre": "transform en el path",
+   "reemplazos": [
+    [
+     " fill-rule=\"evenodd\"/>",
+     " fill-rule=\"evenodd\" transform=\"translate(1,1)\"/>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "atributo:path@transform"
+   ]
+  },
+  {
+   "nombre": "transform en el grupo",
+   "reemplazos": [
+    [
+     "data-ah-tamano=\"grande\">",
+     "data-ah-tamano=\"grande\" transform=\"scale(2)\">"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "atributo:g@transform"
+   ]
+  },
+  {
+   "nombre": "image",
+   "reemplazos": [
+    [
+     "</svg>",
+     "<image href=\"a.png\"/></svg>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "elemento:image"
+   ]
+  },
+  {
+   "nombre": "text",
+   "reemplazos": [
+    [
+     "</svg>",
+     "<text>Hola</text></svg>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "elemento:text"
+   ]
+  },
+  {
+   "nombre": "text dentro del grupo",
+   "reemplazos": [
+    [
+     "  </g>",
+     "<text>Hola</text></g>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "elemento:text"
+   ]
+  },
+  {
+   "nombre": "use",
+   "reemplazos": [
+    [
+     "</svg>",
+     "<use href=\"#ah-simbolo-01\"/></svg>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "elemento:use"
+   ]
+  },
+  {
+   "nombre": "style",
+   "reemplazos": [
+    [
+     "</svg>",
+     "<style>path{fill:red}</style></svg>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "elemento:style"
+   ]
+  },
+  {
+   "nombre": "degrade",
+   "reemplazos": [
+    [
+     "</svg>",
+     "<defs><linearGradient id=\"a\"/></defs></svg>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "elemento:defs"
+   ]
+  },
+  {
+   "nombre": "clipPath",
+   "reemplazos": [
+    [
+     "</svg>",
+     "<clipPath id=\"c\"/></svg>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "elemento:clipPath"
+   ]
+  },
+  {
+   "nombre": "id repetido",
+   "reemplazos": [
+    [
+     "  </g>",
+     "    <path id=\"ah-simbolo-01\" d=\"M2 2 L3 3 Z\" fill=\"#000000\" fill-rule=\"evenodd\"/>\n  </g>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "id_path:ah-simbolo-02",
+    "id_repetido:ah-simbolo-01"
+   ]
+  },
+  {
+   "nombre": "id de path mal",
+   "reemplazos": [
+    [
+     "id=\"ah-simbolo-01\"",
+     "id=\"simbolo-1\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "id_path:ah-simbolo-01"
+   ]
+  },
+  {
+   "nombre": "path sin id",
+   "reemplazos": [
+    [
+     "id=\"ah-simbolo-01\" ",
+     ""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "id_path:ah-simbolo-01"
+   ]
+  },
+  {
+   "nombre": "currentColor",
+   "reemplazos": [
+    [
+     "fill=\"#000000\"",
+     "fill=\"currentColor\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "fill:ah-simbolo-01"
+   ]
+  },
+  {
+   "nombre": "fill en mayusculas",
+   "reemplazos": [
+    [
+     "fill=\"#000000\"",
+     "fill=\"#FFFFFF\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "fill:ah-simbolo-01"
+   ]
+  },
+  {
+   "nombre": "fill con nombre",
+   "reemplazos": [
+    [
+     "fill=\"#000000\"",
+     "fill=\"black\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "fill:ah-simbolo-01"
+   ]
+  },
+  {
+   "nombre": "sin fill",
+   "reemplazos": [
+    [
+     " fill=\"#000000\"",
+     ""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "fill:ah-simbolo-01"
+   ]
+  },
+  {
+   "nombre": "sin fill-rule",
+   "reemplazos": [
+    [
+     " fill-rule=\"evenodd\"/>",
+     "/>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "fill_rule:ah-simbolo-01"
+   ]
+  },
+  {
+   "nombre": "fill-rule nonzero en el simbolo",
+   "reemplazos": [
+    [
+     "fill-rule=\"evenodd\"",
+     "fill-rule=\"nonzero\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "fill_rule:ah-simbolo-01"
+   ]
+  },
+  {
+   "nombre": "sin textura",
+   "reemplazos": [
+    [
+     " data-ah-textura=\"clean\"",
+     ""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "grupo:ah-simbolo"
+   ]
+  },
+  {
+   "nombre": "textura dirty",
+   "reemplazos": [
+    [
+     "data-ah-textura=\"clean\"",
+     "data-ah-textura=\"dirty\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "grupo:ah-simbolo"
+   ]
+  },
+  {
+   "nombre": "caso ovalado",
+   "reemplazos": [
+    [
+     "data-ah-caso=\"cuadrado\"",
+     "data-ah-caso=\"ovalado\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "grupo:ah-simbolo"
+   ]
+  },
+  {
+   "nombre": "dhash en mayusculas",
+   "reemplazos": [
+    [
+     "0123456789abcdef",
+     "0123456789ABCDEF"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "grupo:ah-simbolo"
+   ]
+  },
+  {
+   "nombre": "dhash corto",
+   "reemplazos": [
+    [
+     "0123456789abcdef",
+     "0123456789abcde"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "grupo:ah-simbolo"
+   ]
+  },
+  {
+   "nombre": "tamano mediano",
+   "reemplazos": [
+    [
+     "data-ah-tamano=\"grande\">",
+     "data-ah-tamano=\"mediano\">"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "grupo:ah-simbolo"
+   ]
+  },
+  {
+   "nombre": "viewBox con origen distinto de 0 0",
+   "reemplazos": [
+    [
+     "viewBox=\"0 0 10 10\"",
+     "viewBox=\"1 0 10 10\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "viewbox"
+   ]
+  },
+  {
+   "nombre": "viewBox negativo",
+   "reemplazos": [
+    [
+     "viewBox=\"0 0 10 10\"",
+     "viewBox=\"0 0 -10 10\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "viewbox"
+   ]
+  },
+  {
+   "nombre": "sin viewBox",
+   "reemplazos": [
+    [
+     " viewBox=\"0 0 10 10\"",
+     ""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "viewbox"
+   ]
+  },
+  {
+   "nombre": "width incoherente",
+   "reemplazos": [
+    [
+     "width=\"10\" height=\"10\"",
+     "width=\"20\" height=\"10\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "tamano"
+   ]
+  },
+  {
+   "nombre": "sin width",
+   "reemplazos": [
+    [
+     " width=\"10\"",
+     ""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "tamano"
+   ]
+  },
+  {
+   "nombre": "width con unidad",
+   "reemplazos": [
+    [
+     "width=\"10\"",
+     "width=\"10px\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "tamano"
+   ]
+  },
+  {
+   "nombre": "comando relativo",
+   "reemplazos": [
+    [
+     "L9 1",
+     "l8 0"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "d:ah-simbolo-01"
+   ]
+  },
+  {
+   "nombre": "arco",
+   "reemplazos": [
+    [
+     "L9 1",
+     "A1 1 0 0 1 9 1"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "d:ah-simbolo-01"
+   ]
+  },
+  {
+   "nombre": "tres decimales",
+   "reemplazos": [
+    [
+     "M1 1",
+     "M1.125 1"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "d:ah-simbolo-01"
+   ]
+  },
+  {
+   "nombre": "notacion cientifica",
+   "reemplazos": [
+    [
+     "M1 1",
+     "M1e0 1"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "d:ah-simbolo-01"
+   ]
+  },
+  {
+   "nombre": "argumentos que no cierran",
+   "reemplazos": [
+    [
+     "L9 1 ",
+     "L9 "
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "d:ah-simbolo-01"
+   ]
+  },
+  {
+   "nombre": "d que no empieza con M",
+   "reemplazos": [
+    [
+     "M1 1 L9 1",
+     "L9 1"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "d:ah-simbolo-01"
+   ]
+  },
+  {
+   "nombre": "sobre el tope de nodos",
+   "reemplazos": [],
+   "opciones": {
+    "tope_nodos": 3
+   },
+   "violaciones": [
+    "nodos"
+   ]
+  },
+  {
+   "nombre": "comentario",
+   "reemplazos": [
+    [
+     ">\n  <g id=\"ah-simbolo\"",
+     ">\n  <!-- hola -->\n  <g id=\"ah-simbolo\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "xml"
+   ]
+  },
+  {
+   "nombre": "doctype",
+   "reemplazos": [
+    [
+     "<svg ",
+     "<!DOCTYPE svg>\n<svg "
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "xml"
+   ]
+  },
+  {
+   "nombre": "otra instruccion",
+   "reemplazos": [
+    [
+     "<svg ",
+     "<?xml-stylesheet href=\"a.css\"?>\n<svg "
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "xml"
+   ]
+  },
+  {
+   "nombre": "cdata",
+   "reemplazos": [
+    [
+     ">\n  <g id=\"ah-simbolo\"",
+     ">\n  <title><![CDATA[x]]></title>\n  <g id=\"ah-simbolo\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "xml"
+   ]
+  },
+  {
+   "nombre": "entidad desconocida",
+   "reemplazos": [
+    [
+     ">\n  <g id=\"ah-simbolo\"",
+     ">\n  <title>A &nbsp; B</title>\n  <g id=\"ah-simbolo\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "xml"
+   ]
+  },
+  {
+   "nombre": "atributo repetido",
+   "reemplazos": [
+    [
+     "fill=\"#000000\"",
+     "fill=\"#000000\" fill=\"#000000\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "xml"
+   ]
+  },
+  {
+   "nombre": "sin cerrar",
+   "reemplazos": [
+    [
+     "</svg>",
+     ""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "xml"
+   ]
+  },
+  {
+   "nombre": "texto suelto",
+   "reemplazos": [
+    [
+     "</svg>",
+     "hola</svg>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "xml"
+   ]
+  },
+  {
+   "nombre": "title despues del grupo",
+   "reemplazos": [
+    [
+     "</svg>",
+     "<title>Marca</title></svg>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "anidado:title"
+   ]
+  },
+  {
+   "nombre": "title con atributo",
+   "reemplazos": [
+    [
+     ">\n  <g id=\"ah-simbolo\"",
+     ">\n  <title lang=\"es\">M</title>\n  <g id=\"ah-simbolo\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "atributo:title@lang"
+   ]
+  },
+  {
+   "nombre": "clase",
+   "reemplazos": [
+    [
+     " fill-rule=\"evenodd\"/>",
+     " fill-rule=\"evenodd\" class=\"x\"/>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "atributo:path@class"
+   ]
+  },
+  {
+   "nombre": "style como atributo",
+   "reemplazos": [
+    [
+     " fill-rule=\"evenodd\"/>",
+     " fill-rule=\"evenodd\" style=\"fill:red\"/>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "atributo:path@style"
+   ]
+  },
+  {
+   "nombre": "clip-path como atributo",
+   "reemplazos": [
+    [
+     " fill-rule=\"evenodd\"/>",
+     " fill-rule=\"evenodd\" clip-path=\"url(#c)\"/>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "atributo:path@clip-path"
+   ]
+  },
+  {
+   "nombre": "path fuera de un grupo",
+   "reemplazos": [
+    [
+     "</svg>",
+     "<path id=\"x\" d=\"M0 0 L1 1 Z\" fill=\"#000000\"/></svg>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "anidado:path"
+   ]
+  },
+  {
+   "nombre": "grupo anidado",
+   "reemplazos": [
+    [
+     "  </g>",
+     "<g id=\"ah-nombre\" data-ah-tratamiento=\"titulo-normal\"></g></g>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "anidado:g"
+   ]
+  },
+  {
+   "nombre": "grupo desconocido",
+   "reemplazos": [
+    [
+     "</svg>",
+     "<g id=\"ah-otro\"></g></svg>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "grupo:ah-otro"
+   ]
+  },
+  {
+   "nombre": "grupo sin id",
+   "reemplazos": [
+    [
+     "</svg>",
+     "<g></g></svg>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "grupo:?"
+   ]
+  },
+  {
+   "nombre": "grupo con id de prototipo",
+   "reemplazos": [
+    [
+     "</svg>",
+     "<g id=\"toString\"></g></svg>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "grupo:toString"
+   ]
+  },
+  {
+   "nombre": "grupo repetido",
+   "reemplazos": [
+    [
+     "</svg>",
+     "<g id=\"ah-simbolo\" data-ah-caso=\"cuadrado\" data-ah-dhash=\"0123456789abcdef\" data-ah-textura=\"clean\" data-ah-tamano=\"grande\"><path id=\"ah-simbolo-01\" d=\"M1 1 L2 2 Z\" fill=\"#000000\" fill-rule=\"evenodd\"/></g></svg>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "grupo:ah-simbolo",
+    "id_repetido:ah-simbolo",
+    "id_repetido:ah-simbolo-01"
+   ]
+  },
+  {
+   "nombre": "nombre sin tratamiento",
+   "reemplazos": [
+    [
+     "</svg>",
+     "  <g id=\"ah-nombre\"><path id=\"ah-nombre-01\" data-ah-glifo=\"A\" d=\"M0 0 L1 0 L1 1 Z\" fill=\"#000000\"/></g>\n</svg>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "grupo:ah-nombre"
+   ]
+  },
+  {
+   "nombre": "glifo en el simbolo",
+   "reemplazos": [
+    [
+     " fill-rule=\"evenodd\"/>",
+     " fill-rule=\"evenodd\" data-ah-glifo=\"A\"/>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "atributo:path@data-ah-glifo"
+   ]
+  },
+  {
+   "nombre": "trazo en el nombre",
+   "reemplazos": [
+    [
+     "</svg>",
+     "  <g id=\"ah-nombre\" data-ah-tratamiento=\"mayusculas-amplio\"><path id=\"ah-nombre-01\" data-ah-glifo=\"A\" d=\"M0 0 L1 0 L1 1 Z\" fill=\"#000000\" stroke=\"#000000\"/></g>\n</svg>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "atributo:path@stroke"
+   ]
+  },
+  {
+   "nombre": "trazo en la grande",
+   "reemplazos": [
+    [
+     " fill-rule=\"evenodd\"/>",
+     " fill-rule=\"evenodd\" stroke=\"#000000\" stroke-width=\"0.5\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "trazo:ah-simbolo-01"
+   ]
+  },
+  {
+   "nombre": "chico con trazo de otro color",
+   "reemplazos": [
+    [
+     "data-ah-tamano=\"grande\">",
+     "data-ah-tamano=\"chico\">"
+    ],
+    [
+     " fill-rule=\"evenodd\"/>",
+     " fill-rule=\"evenodd\" stroke=\"#ffffff\" stroke-width=\"0.5\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "trazo:ah-simbolo-01"
+   ]
+  },
+  {
+   "nombre": "chico sin linecap",
+   "reemplazos": [
+    [
+     "data-ah-tamano=\"grande\">",
+     "data-ah-tamano=\"chico\">"
+    ],
+    [
+     " fill-rule=\"evenodd\"/>",
+     " fill-rule=\"evenodd\" stroke=\"#000000\" stroke-width=\"0.5\" stroke-linejoin=\"round\"/>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "trazo:ah-simbolo-01"
+   ]
+  },
+  {
+   "nombre": "chico con miter",
+   "reemplazos": [
+    [
+     "data-ah-tamano=\"grande\">",
+     "data-ah-tamano=\"chico\">"
+    ],
+    [
+     " fill-rule=\"evenodd\"/>",
+     " fill-rule=\"evenodd\" stroke=\"#000000\" stroke-width=\"0.5\" stroke-linejoin=\"miter\" stroke-linecap=\"round\"/>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "trazo:ah-simbolo-01"
+   ]
+  },
+  {
+   "nombre": "chico con ancho 0",
+   "reemplazos": [
+    [
+     "data-ah-tamano=\"grande\">",
+     "data-ah-tamano=\"chico\">"
+    ],
+    [
+     " fill-rule=\"evenodd\"/>",
+     " fill-rule=\"evenodd\" stroke=\"#000000\" stroke-width=\"0\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>"
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "trazo:ah-simbolo-01"
+   ]
+  },
+  {
+   "nombre": "version 2",
+   "reemplazos": [
+    [
+     "data-ah-version=\"1\"",
+     "data-ah-version=\"2\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "version"
+   ]
+  },
+  {
+   "nombre": "sin variante",
+   "reemplazos": [
+    [
+     " data-ah-variante=\"simbolo\"",
+     ""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "variante"
+   ]
+  },
+  {
+   "nombre": "variante con mayusculas",
+   "reemplazos": [
+    [
+     "data-ah-variante=\"simbolo\"",
+     "data-ah-variante=\"Simbolo\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "variante"
+   ]
+  },
+  {
+   "nombre": "xmlns distinto",
+   "reemplazos": [
+    [
+     "xmlns=\"http://www.w3.org/2000/svg\"",
+     "xmlns=\"http://example.com/svg\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "raiz"
+   ]
+  },
+  {
+   "nombre": "atributo version en el svg",
+   "reemplazos": [
+    [
+     "<svg ",
+     "<svg version=\"1.1\" "
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "atributo:svg@version"
+   ]
+  },
+  {
+   "nombre": "xlink en el svg",
+   "reemplazos": [
+    [
+     "<svg ",
+     "<svg xmlns:xlink=\"http://www.w3.org/1999/xlink\" "
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "atributo:svg@xmlns:xlink"
+   ]
+  },
+  {
+   "nombre": "sin paths",
+   "reemplazos": [
+    [
+     "    <path id=\"ah-simbolo-01\" d=\"M1 1 L9 1 L9 9 L1 9 Z\" fill=\"#000000\" fill-rule=\"evenodd\"/>\n",
+     ""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "vacio"
+   ]
+  }
+ ],
+ "enteros": [
+  {
+   "nombre": "raiz que no es svg",
+   "svg": "<g id=\"ah-simbolo\"/>",
+   "opciones": {},
+   "violaciones": [
+    "raiz"
+   ]
+  },
+  {
+   "nombre": "documento vacio",
+   "svg": "",
+   "opciones": {},
+   "violaciones": [
+    "xml"
+   ]
+  }
+ ],
+ "normalizar": [
+  {
+   "nombre": "translate, empate y titulo",
+   "entrada": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Generator: visioncortex VTracer 0.6.12 -->\n<svg version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"10\">\n<path d=\"M0 0 C1.004 0 2 1 3 2 L4.5 0.125 Z M1 1 L2 1 L2 2 Z \" fill=\"#000000\" transform=\"translate(5,2)\"/>\n<path d=\"M0 0 L1 0 L1 1 Z\" fill=\"#000000\"/>\n</svg>\n",
+   "opciones": {
+    "caso": "ancho",
+    "dhash": "00ff00ff00ff00ff",
+    "textura": "rough",
+    "color": "#1A2B3C",
+    "titulo": "A & B"
+   },
+   "salida": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 20 10\" width=\"20\" height=\"10\" data-ah-version=\"1\" data-ah-variante=\"simbolo\">\n  <title>A &amp; B</title>\n  <g id=\"ah-simbolo\" data-ah-caso=\"ancho\" data-ah-dhash=\"00ff00ff00ff00ff\" data-ah-textura=\"rough\" data-ah-tamano=\"grande\">\n    <path id=\"ah-simbolo-01\" d=\"M5 2 C6 2 7 3 8 4 L9.5 2.13 Z M6 3 L7 3 L7 4 Z\" fill=\"#1a2b3c\" fill-rule=\"evenodd\"/>\n    <path id=\"ah-simbolo-02\" d=\"M0 0 L1 0 L1 1 Z\" fill=\"#1a2b3c\" fill-rule=\"evenodd\"/>\n  </g>\n</svg>\n"
+  },
+  {
+   "nombre": "translate negativo y -0",
+   "entrada": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Generator: visioncortex VTracer 0.6.12 -->\n<svg version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\" width=\"7\" height=\"12\">\n<path d=\"M2.999 1.5 L4 2 Z\" fill=\"#000000\" transform=\"translate(-3,-1.5)\"/>\n</svg>\n",
+   "opciones": {
+    "caso": "alto",
+    "dhash": "ffffffffffffffff",
+    "textura": "clean"
+   },
+   "salida": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 7 12\" width=\"7\" height=\"12\" data-ah-version=\"1\" data-ah-variante=\"simbolo\">\n  <g id=\"ah-simbolo\" data-ah-caso=\"alto\" data-ah-dhash=\"ffffffffffffffff\" data-ah-textura=\"clean\" data-ah-tamano=\"grande\">\n    <path id=\"ah-simbolo-01\" d=\"M0 0 L1 0.5 Z\" fill=\"#000000\" fill-rule=\"evenodd\"/>\n  </g>\n</svg>\n"
+  }
+ ],
+ "errores_normalizar": [
+  {
+   "nombre": "sin textura",
+   "entrada": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Generator: visioncortex VTracer 0.6.12 -->\n<svg version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\" width=\"7\" height=\"12\">\n<path d=\"M2.999 1.5 L4 2 Z\" fill=\"#000000\" transform=\"translate(-3,-1.5)\"/>\n</svg>\n",
+   "opciones": {
+    "caso": "cuadrado",
+    "dhash": "ffffffffffffffff"
+   }
+  },
+  {
+   "nombre": "textura dirty",
+   "entrada": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Generator: visioncortex VTracer 0.6.12 -->\n<svg version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\" width=\"7\" height=\"12\">\n<path d=\"M2.999 1.5 L4 2 Z\" fill=\"#000000\" transform=\"translate(-3,-1.5)\"/>\n</svg>\n",
+   "opciones": {
+    "caso": "cuadrado",
+    "dhash": "ffffffffffffffff",
+    "textura": "dirty"
+   }
+  },
+  {
+   "nombre": "caso ovalado",
+   "entrada": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Generator: visioncortex VTracer 0.6.12 -->\n<svg version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\" width=\"7\" height=\"12\">\n<path d=\"M2.999 1.5 L4 2 Z\" fill=\"#000000\" transform=\"translate(-3,-1.5)\"/>\n</svg>\n",
+   "opciones": {
+    "caso": "ovalado",
+    "dhash": "ffffffffffffffff",
+    "textura": "clean"
+   }
+  },
+  {
+   "nombre": "dhash corto",
+   "entrada": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Generator: visioncortex VTracer 0.6.12 -->\n<svg version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\" width=\"7\" height=\"12\">\n<path d=\"M2.999 1.5 L4 2 Z\" fill=\"#000000\" transform=\"translate(-3,-1.5)\"/>\n</svg>\n",
+   "opciones": {
+    "caso": "cuadrado",
+    "dhash": "fff",
+    "textura": "clean"
+   }
+  },
+  {
+   "nombre": "color con nombre",
+   "entrada": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Generator: visioncortex VTracer 0.6.12 -->\n<svg version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\" width=\"7\" height=\"12\">\n<path d=\"M2.999 1.5 L4 2 Z\" fill=\"#000000\" transform=\"translate(-3,-1.5)\"/>\n</svg>\n",
+   "opciones": {
+    "caso": "cuadrado",
+    "dhash": "ffffffffffffffff",
+    "textura": "clean",
+    "color": "black"
+   }
+  },
+  {
+   "nombre": "relativo",
+   "entrada": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Generator: visioncortex VTracer 0.6.12 -->\n<svg version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\" width=\"7\" height=\"12\">\n<path d=\"M2.999 1.5 l1 0.5 Z\" fill=\"#000000\" transform=\"translate(-3,-1.5)\"/>\n</svg>\n",
+   "opciones": {
+    "caso": "cuadrado",
+    "dhash": "ffffffffffffffff",
+    "textura": "clean"
+   }
+  },
+  {
+   "nombre": "arco",
+   "entrada": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Generator: visioncortex VTracer 0.6.12 -->\n<svg version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\" width=\"7\" height=\"12\">\n<path d=\"M2.999 1.5 A1 1 0 0 1 4 2 Z\" fill=\"#000000\" transform=\"translate(-3,-1.5)\"/>\n</svg>\n",
+   "opciones": {
+    "caso": "cuadrado",
+    "dhash": "ffffffffffffffff",
+    "textura": "clean"
+   }
+  },
+  {
+   "nombre": "fill blanco",
+   "entrada": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Generator: visioncortex VTracer 0.6.12 -->\n<svg version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\" width=\"7\" height=\"12\">\n<path d=\"M2.999 1.5 L4 2 Z\" fill=\"#FFFFFF\" transform=\"translate(-3,-1.5)\"/>\n</svg>\n",
+   "opciones": {
+    "caso": "cuadrado",
+    "dhash": "ffffffffffffffff",
+    "textura": "clean"
+   }
+  },
+  {
+   "nombre": "translate con exponente",
+   "entrada": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Generator: visioncortex VTracer 0.6.12 -->\n<svg version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\" width=\"7\" height=\"12\">\n<path d=\"M2.999 1.5 L4 2 Z\" fill=\"#000000\" transform=\"translate(1e1,0)\"/>\n</svg>\n",
+   "opciones": {
+    "caso": "cuadrado",
+    "dhash": "ffffffffffffffff",
+    "textura": "clean"
+   }
+  },
+  {
+   "nombre": "argumentos que no cierran",
+   "entrada": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Generator: visioncortex VTracer 0.6.12 -->\n<svg version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\" width=\"7\" height=\"12\">\n<path d=\"M2.999 1.5 L4 Z\" fill=\"#000000\" transform=\"translate(-3,-1.5)\"/>\n</svg>\n",
+   "opciones": {
+    "caso": "cuadrado",
+    "dhash": "ffffffffffffffff",
+    "textura": "clean"
+   }
+  },
+  {
+   "nombre": "basura en el d",
+   "entrada": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Generator: visioncortex VTracer 0.6.12 -->\n<svg version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\" width=\"7\" height=\"12\">\n<path d=\"M2.999 1.5 L4 x 2 Z\" fill=\"#000000\" transform=\"translate(-3,-1.5)\"/>\n</svg>\n",
+   "opciones": {
+    "caso": "cuadrado",
+    "dhash": "ffffffffffffffff",
+    "textura": "clean"
+   }
+  },
+  {
+   "nombre": "ya normalizado",
+   "entrada": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 7 12\" width=\"7\" height=\"12\" data-ah-version=\"1\" data-ah-variante=\"simbolo\">\n  <g id=\"ah-simbolo\" data-ah-caso=\"alto\" data-ah-dhash=\"ffffffffffffffff\" data-ah-textura=\"clean\" data-ah-tamano=\"grande\">\n    <path id=\"ah-simbolo-01\" d=\"M0 0 L1 0.5 Z\" fill=\"#000000\" fill-rule=\"evenodd\"/>\n  </g>\n</svg>\n",
+   "opciones": {
+    "caso": "cuadrado",
+    "dhash": "ffffffffffffffff",
+    "textura": "clean"
+   }
+  },
+  {
+   "nombre": "otro elemento",
+   "entrada": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Generator: visioncortex VTracer 0.6.12 -->\n<svg version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\" width=\"7\" height=\"12\">\n<path d=\"M2.999 1.5 L4 2 Z\" fill=\"#000000\" transform=\"translate(-3,-1.5)\"/>\n<rect/></svg>\n",
+   "opciones": {
+    "caso": "cuadrado",
+    "dhash": "ffffffffffffffff",
+    "textura": "clean"
+   }
+  },
+  {
+   "nombre": "sin paths",
+   "entrada": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Generator: visioncortex VTracer 0.6.12 -->\n<svg version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\" width=\"7\" height=\"12\">\n</svg>\n",
+   "opciones": {
+    "caso": "cuadrado",
+    "dhash": "ffffffffffffffff",
+    "textura": "clean"
+   }
+  }
+ ],
+ "numeros": [
+  [
+   5.625,
+   "5.63"
+  ],
+  [
+   -5.625,
+   "-5.63"
+  ],
+  [
+   0.125,
+   "0.13"
+  ],
+  [
+   1.005,
+   "1"
+  ],
+  [
+   2.675,
+   "2.67"
+  ],
+  [
+   1.255,
+   "1.25"
+  ],
+  [
+   -0.001,
+   "0"
+  ],
+  [
+   0,
+   "0"
+  ],
+  [
+   238,
+   "238"
+  ],
+  [
+   123.456,
+   "123.46"
+  ],
+  [
+   0.5,
+   "0.5"
+  ],
+  [
+   -12.3,
+   "-12.3"
+  ],
+  [
+   0.005,
+   "0.01"
+  ],
+  [
+   -2.5,
+   "-2.5"
+  ],
+  [
+   99.999,
+   "100"
+  ]
+ ]
+}
