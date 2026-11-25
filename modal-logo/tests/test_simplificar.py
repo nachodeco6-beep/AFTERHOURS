@@ -125,6 +125,11 @@ class Simplificar(unittest.TestCase):
             self.assertTrue(n > tope or i < 0.90, intento)
         self.assertEqual(r["intentos"][-1]["nodos"], nodos)
 
+    def test_a_level_exactly_at_the_tope_is_accepted(self):
+        primero = simplificar.simplificar(self.recorte, self.svg, tope=1)["intentos"][0]
+        r = simplificar.simplificar(self.recorte, self.svg, tope=primero["nodos"])
+        self.assertEqual((r["nivel"], r["nodos"], r["llega"]), (1, primero["nodos"], True))
+
     def test_the_iou_threshold_can_block_a_level_under_the_tope(self):
         tope = self.nodos // 2
         r = simplificar.simplificar(self.recorte, self.svg, tope=tope, iou_min=0.999)
