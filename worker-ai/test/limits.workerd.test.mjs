@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { after, before, beforeEach, test } from 'node:test'
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare'
+import { LOGO } from './support/logo.mjs'
 
 const ORIGIN = 'http://localhost:5173'
 const BOOK = {
@@ -16,6 +17,7 @@ const BOOK = {
   search_queries: ['neon alley', 'urban wall'],
   applications: ['web'],
   rationale: 'Texto de prueba, simulado.',
+  logo: LOGO,
 }
 
 const script = readFileSync(new URL('../dist/worker.js', import.meta.url), 'utf8')

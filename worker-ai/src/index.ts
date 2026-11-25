@@ -47,6 +47,7 @@ export interface Env {
 const DEFAULT_ORIGINS = ['https://nachodeco6-beep.github.io', 'http://localhost:5173']
 const CONCEPT_MIN = 3
 const CONCEPT_MAX = 500
+const BRAND_NAME_MAX = 40
 
 // Built once per isolate: a broken template fails at startup, not on a user's request.
 const SYSTEM_PROMPT = renderSystemPrompt(TEMPLATE, TYPE_PAIRS, PALETTES)
@@ -206,6 +207,7 @@ function logGeneration({ result, rounds, calls }: Generation, totalMs: number, s
 
 interface GenerateBody {
   concept?: unknown
+  brandName?: unknown
   clientId?: unknown
   turnstileToken?: unknown
 }
@@ -224,6 +226,18 @@ function readConcept(body: GenerateBody): string | null {
   const concept = body.concept.trim()
   const length = [...concept].length
   return length >= CONCEPT_MIN && length <= CONCEPT_MAX ? concept : null
+}
+
+/**
+ * The trimmed brandName; undefined when the request has none; null if it isn't a usable one. No control characters:
+ * it goes into the message the model reads, on its own line.
+ */
+function readBrandName(body: GenerateBody): string | undefined | null {
+  if (body.brandName === undefined) return undefined
+  if (typeof body.brandName !== 'string') return null
+  const name = body.brandName.trim()
+  const length = [...name].length
+  return length >= 1 && length <= BRAND_NAME_MAX && !/\p{Cc}/u.test(name) ? name : null
 }
 
 const CLIENT_ID_MESSAGE = 'El campo «clientId» tiene que ser un UUID.'
@@ -271,6 +285,13 @@ async function handleGenerate(request: Request, env: Env): Promise<Response> {
     })
   }
 
+  const brandName = readBrandName(body)
+  if (brandName === null) {
+    return fail('invalid_params', 400, `El campo «brandName» tiene que ser un texto de entre 1 y ${BRAND_NAME_MAX} caracteres, en una línea.`, {
+      quota: await quotaIfAvailable(client, who),
+    })
+  }
+
   const captcha = await verifyTurnstile(body.turnstileToken, turnstileSecret, request.headers.get('CF-Connecting-IP'))
   if (!captcha.ok) {
     console.error(JSON.stringify({ event: 'captcha_failed', reason: captcha.reason }))
@@ -289,7 +310,7 @@ async function handleGenerate(request: Request, env: Env): Promise<Response> {
 
   const started = Date.now()
   const generation = await generate(
-    { systemPrompt: SYSTEM_PROMPT, concept, responseSchema: RESPONSE_SCHEMA },
+    { systemPrompt: SYSTEM_PROMPT, concept, brandName, responseSchema: RESPONSE_SCHEMA },
     settings,
     CATALOG,
     SCHEMA,

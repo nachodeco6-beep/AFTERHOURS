@@ -7,6 +7,8 @@
 import { Validator } from '@cfworker/json-schema'
 import type { Schema } from '@cfworker/json-schema'
 import REJECTED_PHRASES from '../../shared/ai/frases_rechazadas.json' with { type: 'json' }
+import LOGO_FORBIDDEN_PHRASES from '../../shared/ai/logo_frases_prohibidas.json' with { type: 'json' }
+import type { Logo } from '../../shared/types.ts'
 
 export interface CatalogPair {
   id: number
@@ -74,7 +76,7 @@ function isExcusedByConcept(words: string[], named: boolean[], concept: string):
   return outside.length > 0 && !outside.some((w) => SPANISH_STOPWORDS.has(w))
 }
 
-const isAscii = (text: string): boolean => /^[\x00-\x7f]*$/.test(text)
+const isAscii = (text: string): boolean => [...text].every((c) => c.codePointAt(0)! <= 127)
 const isLetter = (c: string): boolean => /^\p{L}$/u.test(c)
 /** Runs of letters. On ASCII text it gives the same as [a-z]+ on the lowercased text. */
 const letterWords = (text: string): string[] => text.match(/\p{L}+/gu) ?? []
@@ -108,16 +110,45 @@ export function notEnglishReason(query: string, concept?: string): string | null
 }
 
 // Whole words only: "solo siento" does not contain "lo siento". Runs on normalized text, so ASCII is enough.
-const REJECTED = REJECTED_PHRASES.map((phrase) => {
-  const normalized = normalizeText(phrase)
-  const escaped = normalized.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return { phrase: normalized, pattern: new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`) }
-})
+const wholeWordPatterns = (phrases: readonly string[]) =>
+  phrases.map((phrase) => {
+    const normalized = normalizeText(phrase)
+    const escaped = normalized.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return { phrase: normalized, pattern: new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`) }
+  })
+
+const REJECTED = wholeWordPatterns(REJECTED_PHRASES)
+/** What subject and style can't ask for: letters, words, numbers or colors (PROVISIONAL list). */
+const LOGO_FORBIDDEN = wholeWordPatterns(LOGO_FORBIDDEN_PHRASES)
 
 /** The name goes first so the log can tell this rule apart: it records the name, not the text. */
 function apologyErrors(field: string, text: string): string[] {
   const normalized = normalizeText(text)
   return REJECTED.filter(({ pattern }) => pattern.test(normalized)).map(({ phrase }) => `disculpa: ${field} contiene '${phrase}'`)
+}
+
+const LOGO_TEXT_FIELDS = ['brand_name', 'subject', 'style', 'texto_sello', 'tagline'] as const
+const LOGO_ENGLISH_FIELDS = ['subject', 'style'] as const
+
+/** The requested name and the output's, after NFC and trim: "N" + a combining tilde is the same "Ñ". */
+const sameName = (a: string, b: string): boolean => a.trim().normalize('NFC') === b.trim().normalize('NFC')
+
+/** What the schema can't ask of the logo. Same order and messages as logo_errors in validate.py. */
+function logoErrors(logo: Logo, brandName?: string): string[] {
+  const errors = LOGO_TEXT_FIELDS.filter((field) => !logo[field].trim()).map((field) => `logo.${field}: esta vacio`)
+  for (const field of LOGO_ENGLISH_FIELDS) {
+    const value = logo[field]
+    if (!value.trim()) continue
+    const reason = notEnglishReason(value)
+    if (reason) errors.push(`logo.${field}: '${value}' - ${reason}`)
+    const normalized = normalizeText(value)
+    for (const { phrase, pattern } of LOGO_FORBIDDEN) {
+      if (pattern.test(normalized)) errors.push(`logo_prohibida: logo.${field} contiene '${phrase}'`)
+    }
+  }
+  if (brandName !== undefined && !sameName(brandName, logo.brand_name)) errors.push('logo.brand_name: no coincide con el nombre pedido')
+  for (const field of LOGO_TEXT_FIELDS) errors.push(...apologyErrors(`logo.${field}`, logo[field]))
+  return errors
 }
 
 interface ShapedBrandbook {
@@ -128,6 +159,8 @@ interface ShapedBrandbook {
   search_queries: string[]
   applications: string[]
   rationale: string
+  /** Missing only with a schema that has no logo */
+  logo?: Logo
 }
 
 const OFF_TOPIC = 'fuera_de_tema'
@@ -142,8 +175,17 @@ function branchFor(doc: object, schema: object): Schema {
   return anyOf.find((branch) => OFF_TOPIC in branch.properties === OFF_TOPIC in doc)!
 }
 
-/** Without a concept, no search query is excused. */
-export function validateBrandbook(doc: unknown, catalog: Catalog, schema: object, concept?: string): ValidationResult {
+/**
+ * Without a concept, no search query is excused. With brandName (the name the request brought), logo.brand_name has to
+ * be that name.
+ */
+export function validateBrandbook(
+  doc: unknown,
+  catalog: Catalog,
+  schema: object,
+  concept?: string,
+  brandName?: string,
+): ValidationResult {
   if (typeof doc !== 'object' || doc === null || Array.isArray(doc)) {
     return { valid: false, errors: ['el documento no es un objeto JSON'] }
   }
@@ -205,6 +247,8 @@ export function validateBrandbook(doc: unknown, catalog: Catalog, schema: object
     obj[field].forEach((value, i) => errors.push(...apologyErrors(`${field}[${i}]`, value)))
   }
   errors.push(...apologyErrors('rationale', obj.rationale))
+
+  if (obj.logo) errors.push(...logoErrors(obj.logo, brandName))
 
   return { valid: errors.length === 0, errors }
 }

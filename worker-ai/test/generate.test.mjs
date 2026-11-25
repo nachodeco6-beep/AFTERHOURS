@@ -10,6 +10,7 @@ import worker, { LimitsDO } from '../dist/worker.js'
 import { toGeminiSchema } from '../src/gemini.ts'
 import { renderSystemPrompt } from '../src/prompt.ts'
 import { limitsNamespace } from './support/sqlite-do.mjs'
+import { LOGO } from './support/logo.mjs'
 
 const TEMPLATE = readFileSync(new URL('../../shared/ai/brandbook_system_prompt_v4.md', import.meta.url), 'utf8')
 const SCHEMA = JSON.parse(readFileSync(new URL('../../shared/ai/brandbook.schema.json', import.meta.url), 'utf8'))
@@ -46,6 +47,7 @@ const BOOK = {
   search_queries: ['neon alley', 'urban wall'],
   applications: ['web'],
   rationale: 'Texto de prueba, simulado.',
+  logo: LOGO,
 }
 
 // ─── Mocked Gemini: one step per expected call; one call too many fails the test ───
@@ -324,6 +326,68 @@ test('the concept is validated', async () => {
     assert.equal((await res.json()).error.code, 'invalid_params', name)
   }
   assert.equal(calls.length, 0)
+})
+
+// ─── brandName (W6 step 1) ──────────────────────────────────────────────────
+
+const named = (name) => ({ ...BOOK, logo: { ...LOGO, brand_name: name } })
+
+test('the brand name goes to Gemini trimmed, on its own line after the concept', async () => {
+  mockGemini(valid())
+  const res = await send(request({ brandName: '  Taller Nocturno \n' }))
+  assert.equal(res.status, 200)
+  assert.deepEqual(calls[0].body.contents, [{ role: 'user', parts: [{ text: `${CONCEPT}\n\nNombre de la marca: Taller Nocturno` }] }])
+})
+
+test('an output with another brand name is invalid and gets its retry; the log names the rule', async () => {
+  mockGemini(reply(JSON.stringify(named('Otro Nombre'))), valid())
+  const res = await send(request({ brandName: 'Taller Nocturno' }))
+  assert.equal(res.status, 200)
+  assert.equal(calls.length, 2)
+  assert.deepEqual(lastLog().calls[0].invalid, ['logo.brand_name'])
+  assert.ok(!logs.join('\n').includes('Taller Nocturno'), 'el nombre no va al log')
+})
+
+test('without a brand name the model proposes one and any name passes', async () => {
+  mockGemini(reply(JSON.stringify(named('Otro Nombre'))))
+  const res = await generate()
+  assert.equal(res.status, 200)
+  assert.equal((await res.json()).brandbook.logo.brand_name, 'Otro Nombre')
+  assert.equal(calls.length, 1)
+})
+
+test('a logo that asks for letters is an invalid output', async () => {
+  mockGemini(reply(JSON.stringify({ ...BOOK, logo: { ...LOGO, subject: 'the initials TN' } })), valid())
+  assert.equal((await generate()).status, 200)
+  assert.deepEqual(lastLog().calls[0].invalid, ['logo_prohibida'])
+})
+
+test('the brand name is validated, without calling Gemini', async () => {
+  mockGemini()
+  const bad = {
+    vacío: '',
+    'solo espacios': '   ',
+    '41 caracteres': 'a'.repeat(41),
+    'no es un string': 123,
+    null: null,
+    'salto de línea adentro': 'Taller\nNocturno',
+    tabulación: 'Taller\tNocturno',
+  }
+  for (const [name, brandName] of Object.entries(bad)) {
+    const res = await send(request({ brandName }))
+    assert.equal(res.status, 400, name)
+    const { error } = await res.json()
+    assert.equal(error.code, 'invalid_params', name)
+    assert.match(error.message, /brandName/, name)
+  }
+  assert.equal(calls.length, 0)
+})
+
+test('the brand name limit is inclusive and counts characters, not UTF-16 units', async () => {
+  for (const name of ['x'.repeat(40), '\u{1F600}'.repeat(40), 'Ñ']) {
+    mockGemini(reply(JSON.stringify(named(name))))
+    assert.equal((await send(request({ brandName: name }))).status, 200, name)
+  }
 })
 
 test('the concept limits are inclusive and count characters, not UTF-16 units', async () => {

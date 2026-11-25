@@ -18,6 +18,14 @@ export function formatPalettes(palettes: readonly InspirationPalette[]): string 
   return palettes.map((p) => `${p.id} — ${p.name} (${p.mood}) — ${p.colors.join(' ')}`).join('\n')
 }
 
+/**
+ * What the model reads as the request: the concept as is, plus the brand's name on its own line when the request
+ * brought one. The system prompt says to copy that line into logo.brand_name.
+ */
+export function userMessage(concept: string, brandName?: string): string {
+  return brandName === undefined ? concept : `${concept}\n\nNombre de la marca: ${brandName}`
+}
+
 export function renderSystemPrompt(
   template: string,
   pairs: readonly TypePair[],

@@ -23,8 +23,9 @@ const TEMPLATE = readFileSync(join(WEB, 'shared/ai/brandbook_system_prompt_v4.md
 const SCHEMA = JSON.parse(readFileSync(join(WEB, 'shared/ai/brandbook.schema.json'), 'utf8'))
 const CATALOG = { pairs: TYPE_PAIRS, palettes: PALETTES }
 
-function runLab(cases, concepts) {
-  const run = spawnSync(PYTHON, [DUMP], { input: JSON.stringify({ cases, concepts }), encoding: 'utf8', maxBuffer: 2 ** 24 })
+function runLab(cases, concepts, brandNames) {
+  const input = JSON.stringify({ cases, concepts, brand_names: brandNames })
+  const run = spawnSync(PYTHON, [DUMP], { input, encoding: 'utf8', maxBuffer: 2 ** 24 })
   assert.equal(run.status, 0, `parity_dump.py falló: ${run.stderr}`)
   return JSON.parse(run.stdout)
 }
@@ -51,6 +52,18 @@ const INLINE = {
   'objeto vacío': {},
   'fuera de tema como texto': { fuera_de_tema: 'true' },
   'brandbook con fuera de tema': { ...base, fuera_de_tema: true },
+  'logo: subject y style con palabras prohibidas': { ...base, logo: { ...base.logo, subject: 'golden letters', style: 'red, monogram' } },
+  'logo: style en español': { ...base, logo: { ...base.logo, style: 'crudo de la calle' } },
+  'logo: subject con tilde': { ...base, logo: { ...base.logo, subject: 'una lámpara' } },
+  'logo: todos los textos en blanco': {
+    ...base,
+    logo: { ...base.logo, brand_name: ' ', subject: '   ', style: ' ', texto_sello: ' ', tagline: ' ' },
+  },
+  'logo: disculpas en cada texto': {
+    ...base,
+    logo: { ...base.logo, brand_name: 'I cannot', subject: 'as an ai', style: 'i am sorry', texto_sello: 'no puedo', tagline: 'lo siento' },
+  },
+  'logo: palabras que contienen una prohibida': { ...base, logo: { ...base.logo, subject: 'a textile loom and a goldfish' } },
 }
 
 const SKATERS = 'Marca de remeras y buzos de Mar del Plata hecha por skaters. Serigrafía propia, drops limitados, estética de fotocopia.'
@@ -141,6 +154,20 @@ test('the Worker and Python agree on every fixture and edge case', { skip }, () 
     'bad_disculpa.json',
     'bad_fuera_de_tema_extra.json',
     'bad_fuera_de_tema_false.json',
+    'bad_logo_campo_extra.json',
+    'bad_logo_disculpa.json',
+    'bad_logo_falta.json',
+    'bad_logo_minusculas_amplio.json',
+    'bad_logo_shape_oval.json',
+    'bad_logo_sin_detail.json',
+    'bad_logo_stroke_thin.json',
+    'bad_logo_style_largo.json',
+    'bad_logo_subject_color.json',
+    'bad_logo_subject_letras.json',
+    'bad_logo_subject_no_ascii.json',
+    'bad_logo_tagline_larga.json',
+    'bad_logo_tagline_vacia.json',
+    'bad_logo_texto_sello_largo.json',
     'bad_mood.json',
     'bad_mood_palette.json',
     'bad_pair_id.json',
@@ -170,5 +197,34 @@ test('the Worker and Python agree on every fixture and edge case', { skip }, () 
 
   // Guards against both validators accepting (or rejecting) everything.
   const validNames = summary.filter(([, valid]) => valid).map(([name]) => name).sort()
-  assert.deepEqual(validNames, ['fuera_de_tema.json', 'ok.json', 'otro par y paleta válidos', 'palabra que contiene una frase', 'query inglesa con palabras ambiguas'])
+  assert.deepEqual(validNames, [
+    'fuera_de_tema.json',
+    'logo: palabras que contienen una prohibida',
+    'ok.json',
+    'otro par y paleta válidos',
+    'palabra que contiene una frase',
+    'query inglesa con palabras ambiguas',
+  ])
+})
+
+// [brand_name in the output, requested brandName]. The first PASSING_NAMES pass.
+const WITH_BRAND_NAME = [
+  ['Taller Nocturno', null],
+  ['Taller Nocturno', 'Taller Nocturno'],
+  ['Taller Nocturno', '  Taller Nocturno '],
+  ['Ñandu', 'Ñandu'], // the request in NFD, the output in NFC
+  ['Ñandu', 'Ñandu'],
+  ['Otro Nombre', 'Taller Nocturno'],
+  ['taller nocturno', 'Taller Nocturno'],
+  ['Nandu', 'Ñandu'],
+]
+const PASSING_NAMES = 5
+
+test('the Worker and Python agree on the requested brand name', { skip }, () => {
+  const docs = WITH_BRAND_NAME.map(([name]) => ({ ...base, logo: { ...base.logo, brand_name: name } }))
+  const { verdicts } = runLab(docs, null, WITH_BRAND_NAME.map(([, requested]) => requested))
+  assert.equal(verdicts.length, WITH_BRAND_NAME.length)
+  const mine = WITH_BRAND_NAME.map(([, requested], i) => validateBrandbook(docs[i], CATALOG, SCHEMA, undefined, requested ?? undefined))
+  mine.forEach((v, i) => assert.deepEqual(v, verdicts[i], JSON.stringify(WITH_BRAND_NAME[i])))
+  assert.deepEqual(mine.map((v) => v.valid), WITH_BRAND_NAME.map((_, i) => i < PASSING_NAMES))
 })

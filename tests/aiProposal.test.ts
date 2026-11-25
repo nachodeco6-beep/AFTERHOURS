@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Brandbook, GenerateBrandbookResponse } from '../shared/types.ts'
+import type { Brandbook, GenerateBrandbookResponse, Logo } from '../shared/types.ts'
 import {
   applyProposal,
   conceptProblem,
@@ -146,8 +146,21 @@ test('restoreAiPalette goes back to «ia» with fresh copies on the photos of no
 
 // ─── reduceAiRequest ────────────────────────────────────────────────────────
 
+// /generate answers with the logo too (schema v5); applying the proposal doesn't use it.
+const logo: Logo = {
+  brand_name: 'Taller Nocturno',
+  subject: 'a street lamp above a closed workshop door',
+  style: 'gritty, nocturnal, poster-like',
+  stroke: 'bold',
+  shape: 'tall',
+  detail: 'simple',
+  tratamiento_texto: 'mayusculas-ajustado',
+  texto_sello: 'ABIERTO DE NOCHE',
+  tagline: 'Ruido de calle, luz de sodio.',
+}
+
 const proposal: GenerateBrandbookResponse = {
-  brandbook,
+  brandbook: { ...brandbook, logo },
   model: 'test-model',
   latency_ms: 10,
   tokens_in: 1,

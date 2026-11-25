@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
 import worker, { LimitsDO } from '../dist/worker.js'
 import { limitsNamespace } from './support/sqlite-do.mjs'
+import { LOGO } from './support/logo.mjs'
 
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
@@ -29,6 +30,7 @@ const BOOK = {
   search_queries: ['neon alley', 'urban wall'],
   applications: ['web'],
   rationale: 'Texto de prueba, simulado.',
+  logo: LOGO,
 }
 
 // ─── Harness ────────────────────────────────────────────────────────────────

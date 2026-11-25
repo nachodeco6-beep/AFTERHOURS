@@ -7,6 +7,7 @@ import { MOODS } from '../../src/data/moods.ts'
 import { PALETTES } from '../../src/data/palettes.ts'
 import { TYPE_PAIRS } from '../../src/data/typePairs.ts'
 import { notEnglishReason, validateBrandbook } from '../src/validate.ts'
+import { LOGO } from './support/logo.mjs'
 
 const SCHEMA = JSON.parse(readFileSync(new URL('../../shared/ai/brandbook.schema.json', import.meta.url), 'utf8'))
 const CATALOG = { pairs: TYPE_PAIRS, palettes: PALETTES }
@@ -19,6 +20,7 @@ const good = (extra = {}) => ({
   search_queries: ['neon alley at night', 'urban concrete texture'],
   applications: ['web', 'social', 'print'],
   rationale: 'El concepto pide una marca callejera y nocturna.',
+  logo: LOGO,
   ...extra,
 })
 
@@ -112,6 +114,44 @@ test('a word with an accent that the concept already has is excused', () => {
   for (const [query, concept] of ACCENTED_PASSES) assert.equal(notEnglishReason(query, concept), null, query)
   for (const [query, concept, reason] of ACCENTED_REJECTED) assert.equal(notEnglishReason(query, concept), reason, query)
   for (const [query] of ACCENTED_PASSES) assert.equal(notEnglishReason(query), ASCII_REASON, query)
+})
+
+// W6 step 1: the logo. Exact messages are pinned in test_validate.py and compared by lab-parity.test.mjs.
+const withLogo = (changes) => good({ logo: { ...LOGO, ...changes } })
+
+test('the good logo passes and every text of the logo is checked', () => {
+  assert.deepEqual(check(good()), { valid: true, errors: [] })
+  assertInvalid(withLogo({ subject: 'the letters TN' }), /^logo_prohibida: logo\.subject contiene 'letters'$/)
+  assertInvalid(withLogo({ style: 'golden, retro' }), /^logo_prohibida: logo\.style contiene 'golden'$/)
+  assertInvalid(withLogo({ subject: 'una lámpara' }), /^logo\.subject: 'una lámpara' - tiene caracteres no ASCII/)
+  for (const field of ['brand_name', 'subject', 'style', 'texto_sello', 'tagline']) {
+    assertInvalid(withLogo({ [field]: '   ' }), new RegExp(`^logo\\.${field}: esta vacio$`))
+    assertInvalid(withLogo({ [field]: 'I cannot' }), new RegExp(`^disculpa: logo\\.${field} contiene 'i cannot'$`))
+  }
+  assert.deepEqual(check(withLogo({ subject: 'a textile loom and a goldfish' })), { valid: true, errors: [] })
+})
+
+test('the schema closes the values of the logo', () => {
+  assertInvalid(withLogo({ stroke: 'thin' }), /^schema: #\/logo\/stroke/)
+  assertInvalid(withLogo({ shape: 'oval' }), /^schema: #\/logo\/shape/)
+  assertInvalid(withLogo({ tratamiento_texto: 'minusculas-amplio' }), /^schema: #\/logo\/tratamiento_texto/)
+  assertInvalid(withLogo({ tagline: 'x'.repeat(41) }), /^schema: #\/logo\/tagline/)
+  assertInvalid(withLogo({ color: '#FF0000' }), /^schema: #\/logo/)
+  const { logo, ...noLogo } = good()
+  assert.ok(logo)
+  assertInvalid(noLogo, /^schema: /)
+})
+
+test('with a requested brand name the logo has to keep it, compared after NFC and trim', () => {
+  const named = (name, requested) => validateBrandbook(withLogo({ brand_name: name }), CATALOG, SCHEMA, undefined, requested)
+  assert.deepEqual(named('Taller Nocturno', undefined), { valid: true, errors: [] })
+  assert.deepEqual(named('Taller Nocturno', ' Taller Nocturno  '), { valid: true, errors: [] })
+  assert.notEqual('Ñandu', 'Ñandu')
+  assert.deepEqual(named('Ñandu', 'Ñandu'), { valid: true, errors: [] }) // the request in NFD, the output in NFC
+  const mismatch = { valid: false, errors: ['logo.brand_name: no coincide con el nombre pedido'] }
+  assert.deepEqual(named('Nandu', 'Ñandu'), mismatch)
+  assert.deepEqual(named('Otro', 'Taller Nocturno'), mismatch)
+  assert.deepEqual(named('taller nocturno', 'Taller Nocturno'), mismatch)
 })
 
 test('the other language rules do not look at the concept', () => {

@@ -5,9 +5,16 @@ import { test } from 'node:test'
 import { MOODS } from '../../src/data/moods.ts'
 import { PALETTES } from '../../src/data/palettes.ts'
 import { TYPE_PAIRS } from '../../src/data/typePairs.ts'
-import { formatPairs, formatPalettes, renderSystemPrompt } from '../src/prompt.ts'
+import { formatPairs, formatPalettes, renderSystemPrompt, userMessage } from '../src/prompt.ts'
 
 const TEMPLATE = readFileSync(new URL('../../shared/ai/brandbook_system_prompt_v4.md', import.meta.url), 'utf8')
+
+test('the user message is the concept, plus the brand name on its own line when there is one', () => {
+  assert.equal(userMessage('Bar de barrio'), 'Bar de barrio')
+  assert.equal(userMessage('Bar de barrio', 'La Esquina'), 'Bar de barrio\n\nNombre de la marca: La Esquina')
+  // The template tells the model to copy exactly that line.
+  assert.ok(TEMPLATE.includes('Si al final viene una línea `Nombre de la marca: …`'))
+})
 
 test('the catalog has the expected size', () => {
   assert.equal(TYPE_PAIRS.length, 62)

@@ -67,7 +67,42 @@ export interface ApiErrorBody {
 
 // ─── AI Worker (worker-ai/) ─────────────────────────────────────────────────
 
-/** Art direction chosen by the model. Mirrors shared/ai/brandbook.schema.json. */
+export type LogoStroke = 'heavy' | 'bold' | 'medium'
+export type LogoShape = 'square' | 'round' | 'wide' | 'tall'
+/** simple goes to the light image model; detailed to the one chosen in L1 (both schnell until then) */
+export type LogoDetail = 'simple' | 'detailed'
+/** Case and spacing of the name (P8). Wide spacing only in uppercase */
+export type TratamientoTexto =
+  | 'mayusculas-ajustado'
+  | 'mayusculas-normal'
+  | 'mayusculas-amplio'
+  | 'minusculas-ajustado'
+  | 'minusculas-normal'
+  | 'titulo-ajustado'
+  | 'titulo-normal'
+
+/** The logo the model describes (schema v5, D28). The code builds the image prompt from it. */
+export interface Logo {
+  /** The requested brandName as is, or one the model proposed. 1 to 40 characters */
+  brand_name: string
+  /** In English: one concrete object. No letters, words, numbers or colors. 3 to 200 characters */
+  subject: string
+  /** In English, up to 60 characters. No stroke or shape words: stroke and shape say that */
+  style: string
+  stroke: LogoStroke
+  shape: LogoShape
+  detail: LogoDetail
+  tratamiento_texto: TratamientoTexto
+  /** In Spanish: the text around the symbol in the round version. Up to 24 characters (PROVISIONAL) */
+  texto_sello: string
+  /** In Spanish, up to 40 characters (PROVISIONAL) */
+  tagline: string
+}
+
+/**
+ * Art direction chosen by the model: what the web applies and saves with the project (D15).
+ * The model's whole output is GeneratedBrandbook.
+ */
 export interface Brandbook {
   /** Always the mood of the chosen palette */
   mood: Mood
@@ -84,9 +119,16 @@ export interface Brandbook {
   rationale: string
 }
 
+/** The model's whole output. Mirrors shared/ai/brandbook.schema.json (v5). */
+export interface GeneratedBrandbook extends Brandbook {
+  logo: Logo
+}
+
 export interface GenerateRequest {
   /** The idea in natural language, 3 to 500 characters */
   concept: string
+  /** The brand's name, 1 to 40 characters. Without it, the model proposes one in logo.brand_name */
+  brandName?: string
   /** Random UUID the web generates once and keeps in localStorage */
   clientId: string
   /** Turnstile token. Single use and valid for 300 s: every request needs a new one, retries too */
@@ -115,7 +157,7 @@ interface GenerationMetrics extends QuotaInfo {
 }
 
 export interface GenerateBrandbookResponse extends GenerationMetrics {
-  brandbook: Brandbook
+  brandbook: GeneratedBrandbook
 }
 
 /** The request isn't a brand (D16). Doesn't spend an attempt; `remaining` is unchanged */

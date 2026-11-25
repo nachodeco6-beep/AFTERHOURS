@@ -3,7 +3,7 @@
  * Retries for 429/5xx/timeout (D12) live in gemini.ts; the two share one deadline but
  * count separately, so a request can make up to 6 calls.
  */
-import type { Brandbook, GenerateBrandbookResponse, GenerateOffTopicResponse } from '../../shared/types.ts'
+import type { GenerateBrandbookResponse, GeneratedBrandbook, GenerateOffTopicResponse } from '../../shared/types.ts'
 import { callGemini, MAX_ATTEMPTS } from './gemini.ts'
 import type { GeminiCall, GeminiRequest, GeminiSettings } from './gemini.ts'
 import { validateBrandbook } from './validate.ts'
@@ -45,18 +45,19 @@ export interface Generation {
 /** `pair_id: 99 no existe...` -> `pair_id`. An output that does not parse is `json`. */
 const ruleNames = (errors: string[]): string[] => [...new Set(errors.map((e) => e.split(/[:[]/, 1)[0]))]
 
-type CheckedOutput = { brandbook: Brandbook } | { fuera_de_tema: true } | { invalid: string[] }
+type CheckedOutput = { brandbook: GeneratedBrandbook } | { fuera_de_tema: true } | { invalid: string[] }
 
-function checkOutput(text: string, concept: string, catalog: Catalog, schema: object): CheckedOutput {
+/** The concept excuses search queries (W2f); the brand name, when the request had one, has to be the logo's. */
+function checkOutput(text: string, request: GeminiRequest, catalog: Catalog, schema: object): CheckedOutput {
   let doc: unknown
   try {
     doc = JSON.parse(text)
   } catch {
     return { invalid: ['json'] }
   }
-  const { valid, errors } = validateBrandbook(doc, catalog, schema, concept)
+  const { valid, errors } = validateBrandbook(doc, catalog, schema, request.concept, request.brandName)
   if (!valid) return { invalid: ruleNames(errors) }
-  return 'fuera_de_tema' in (doc as object) ? { fuera_de_tema: true } : { brandbook: doc as Brandbook }
+  return 'fuera_de_tema' in (doc as object) ? { fuera_de_tema: true } : { brandbook: doc as GeneratedBrandbook }
 }
 
 export async function generate(
@@ -80,7 +81,7 @@ export async function generate(
     totals.tokens_out += reply.usage.tokens_out
     totals.tokens_thoughts += reply.usage.tokens_thoughts
 
-    const checked = checkOutput(reply.text, request.concept, catalog, schema)
+    const checked = checkOutput(reply.text, request, catalog, schema)
     if (!('invalid' in checked)) {
       const response: GeneratedResponse = {
         ...checked,

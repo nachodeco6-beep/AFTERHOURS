@@ -12,7 +12,8 @@
         "concepts",
         "search_queries",
         "applications",
-        "rationale"
+        "rationale",
+        "logo"
       ],
       "properties": {
         "mood": {
@@ -135,6 +136,94 @@
           "description": "Una o dos frases explicando la elección.",
           "type": "string",
           "minLength": 1
+        },
+        "logo": {
+          "description": "El logo: el código arma el prompt de imagen con estos campos y el nombre en la tipografía titular del par.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "brand_name",
+            "subject",
+            "style",
+            "stroke",
+            "shape",
+            "detail",
+            "tratamiento_texto",
+            "texto_sello",
+            "tagline"
+          ],
+          "properties": {
+            "brand_name": {
+              "description": "Nombre de la marca. Si el pedido lo trae, copiado tal cual; si no, uno propuesto.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            },
+            "subject": {
+              "description": "En inglés: un objeto concreto para el símbolo. Sin letras, iniciales, palabras, números ni colores.",
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 200
+            },
+            "style": {
+              "description": "En inglés, corto: el estilo del símbolo. Sin palabras de trazo ni de forma.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
+            },
+            "stroke": {
+              "description": "Grosor del trazo.",
+              "type": "string",
+              "enum": [
+                "heavy",
+                "bold",
+                "medium"
+              ]
+            },
+            "shape": {
+              "description": "Silueta: cuadrada, redonda, ancha o alta (nunca más de 2:1).",
+              "type": "string",
+              "enum": [
+                "square",
+                "round",
+                "wide",
+                "tall"
+              ]
+            },
+            "detail": {
+              "description": "simple: pocas formas. detailed: más piezas o textura.",
+              "type": "string",
+              "enum": [
+                "simple",
+                "detailed"
+              ]
+            },
+            "tratamiento_texto": {
+              "description": "Mayúsculas y espaciado del nombre. Amplio solo en mayúsculas.",
+              "type": "string",
+              "enum": [
+                "mayusculas-ajustado",
+                "mayusculas-normal",
+                "mayusculas-amplio",
+                "minusculas-ajustado",
+                "minusculas-normal",
+                "titulo-ajustado",
+                "titulo-normal"
+              ]
+            },
+            "texto_sello": {
+              "description": "En español: el texto que rodea el símbolo en la versión circular.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 24
+            },
+            "tagline": {
+              "description": "En español: la frase corta que acompaña al nombre.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            }
+          }
         }
       }
     },

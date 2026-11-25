@@ -42,6 +42,18 @@ test('the real schema keeps its rules and loses only what Gemini rejects', () =>
   assert.deepEqual(offTopic, { type: 'object', required: ['fuera_de_tema'], properties: { fuera_de_tema: { type: 'boolean' } } })
 })
 
+test('the logo (schema v5) reaches Gemini with its closed values and lengths', () => {
+  const logo = toGeminiSchema(SCHEMA).anyOf[0].properties.logo
+  const schemaLogo = SCHEMA.anyOf[0].properties.logo
+  assert.deepEqual(Object.keys(logo).sort(), ['description', 'properties', 'required', 'type'])
+  assert.deepEqual(logo.required, schemaLogo.required)
+  for (const field of ['stroke', 'shape', 'detail', 'tratamiento_texto']) {
+    assert.deepEqual(logo.properties[field].enum, schemaLogo.properties[field].enum, field)
+  }
+  assert.deepEqual(logo.properties.stroke.enum, ['heavy', 'bold', 'medium'])
+  assert.deepEqual([logo.properties.tagline.maxLength, logo.properties.texto_sello.maxLength], [40, 24])
+})
+
 test('anyOf branches are converted too, and a property named anyOf stays', () => {
   const converted = toGeminiSchema({ anyOf: [{ title: 'x', additionalProperties: false, properties: { a: { const: 1 } } }], properties: { anyOf: { title: 'y' } } })
   assert.deepEqual(converted, { anyOf: [{ properties: { a: {} } }], properties: { anyOf: {} } })

@@ -4,6 +4,8 @@
  * invalid output (D5) belongs to generate.ts.
  */
 
+import { userMessage } from './prompt.ts'
+
 const API_ROOT = 'https://generativelanguage.googleapis.com/v1beta/models'
 export const MAX_ATTEMPTS = 3
 const TEMPERATURE = 0.2
@@ -48,6 +50,8 @@ export interface GeminiSettings {
 export interface GeminiRequest {
   systemPrompt: string
   concept: string
+  /** The name the request brought; it goes after the concept and the output has to keep it */
+  brandName?: string
   responseSchema: unknown
 }
 
@@ -132,7 +136,7 @@ export async function callGemini(
 ): Promise<GeminiResult> {
   const body = JSON.stringify({
     systemInstruction: { parts: [{ text: request.systemPrompt }] },
-    contents: [{ role: 'user', parts: [{ text: request.concept }] }],
+    contents: [{ role: 'user', parts: [{ text: userMessage(request.concept, request.brandName) }] }],
     generationConfig: {
       responseMimeType: 'application/json',
       responseSchema: request.responseSchema,
