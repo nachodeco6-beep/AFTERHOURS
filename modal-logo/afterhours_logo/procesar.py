@@ -16,8 +16,14 @@ Descarte (plan de W6, seccion 4, y Santino, 25/11), en orden q1..q4, el primer m
     toca_corte      el simbolo llega al corte interior de la grilla: probablemente esta cortado
     toca_borde_ext  el simbolo llega al borde exterior: probablemente esta cortado
     rechazo_2a1     la proporcion del vector pasa de 2:1
+    sobre_tope_nodos  en `simple`, ni la simplificacion del paso 4 (simplificar.py) baja a LOGO_TOPE_NODOS con la IoU
+                    fijada (Santino, 25/11: descarte explicito, provisional hasta que se decida con Nacho)
     repetida        a <= 5 bits de dHash de una opcion ya entregable (las descartadas no sirven de referencia)
-Las demas banderas de raster (gris, negro, fondo, color) se informan y no descartan. El tope de nodos es el paso 4.
+Las demas banderas de raster (gris, negro, fondo, color) se informan y no descartan.
+
+`svg` y `vector` son el trazo de vtracer con VTRACER_ARGS (la paridad con L0). Lo que se entrega es `svg_entrega`: en
+`simple`, el SVG simplificado (el mismo si ya estaba dentro del tope); en `detailed`, el trazo sin tocar (su tope se
+mide en L1).
 """
 
 import io
@@ -31,6 +37,8 @@ import numpy as np
 import resvg_py
 import vtracer
 from PIL import Image, ImageFilter
+
+from . import simplificar as S
 
 GRILLA_PX = 1024
 CUAD_PX = GRILLA_PX // 2
@@ -63,6 +71,7 @@ TRAZO_16_MIN = 1.0        # trazo estimado a 16 px por debajo: se pierde
 LADO_16 = 16
 
 UMBRAL_REPETIDA = 5       # bits de dHash (de 64): a esta distancia o menos, la misma opcion (D28.5)
+DETAILS = ("simple", "detailed")
 
 SVG_NS = "http://www.w3.org/2000/svg"
 ARGS_POR_COMANDO = {"M": 2, "L": 2, "H": 1, "V": 1, "C": 6, "S": 4, "Q": 4, "T": 2, "A": 7, "Z": 0}
@@ -252,12 +261,14 @@ def paths_de(svg_text):
     return [p.get("d", "") for p in raiz.iter(f"{{{SVG_NS}}}path")]
 
 
-def vectorizar(recorte):
-    """vtracer sobre el recorte (array L); devuelve el texto del SVG. Como en L0: la imagen pasa a RGB en un PNG."""
+def vectorizar(recorte, args=None):
+    """vtracer sobre el recorte (array L); devuelve el texto del SVG. Como en L0: la imagen pasa a RGB en un PNG.
+    `args`: los 11 de la firma, por posicion (VTRACER_ARGS si no vienen; los niveles del paso 4 traen otros)."""
+    args = VTRACER_ARGS if args is None else args
     with tempfile.TemporaryDirectory() as tmp:
         entrada, salida = Path(tmp) / "entrada.png", Path(tmp) / "salida.svg"
         Image.fromarray(recorte, "L").convert("RGB").save(entrada)
-        vtracer.convert_image_to_svg_py(str(entrada), str(salida), *VTRACER_ARGS)
+        vtracer.convert_image_to_svg_py(str(entrada), str(salida), *args)
         return salida.read_text(encoding="utf-8")
 
 
@@ -379,15 +390,19 @@ def medir_simbolo(recorte):
 
 
 # ----- Una grilla. ----- #
-def procesar_cuadrante(rgb, q):
-    """Una opcion: raster, recorte, SVG, medidas y huella. Sin simbolo: sin recorte, SVG, vector ni dHash."""
+def procesar_cuadrante(rgb, q, detail):
+    """Una opcion: raster, recorte, SVG, medidas, huella y, en `simple`, la simplificacion de nodos (paso 4). Sin
+    simbolo: sin recorte, SVG, vector, dHash ni simplificacion."""
     raster, conservada = analizar_cuadrante(rgb, q)
     opcion = {"q": q, "sin_simbolo": raster["bbox"] is None, "raster": raster, "recorte": None, "svg": None,
-              "vector": None, "dhash": None}
+              "vector": None, "dhash": None, "simplificacion": None, "svg_entrega": None}
     if raster["bbox"]:
         recorte = imagen_recorte(conservada, raster["bbox"])
         svg, vector = medir_simbolo(recorte)
-        opcion.update(recorte=recorte, svg=svg, vector=vector, dhash=vector["dhash"])
+        opcion.update(recorte=recorte, svg=svg, vector=vector, dhash=vector["dhash"], svg_entrega=svg)
+        if detail == "simple":
+            simple = S.simplificar(recorte, svg)
+            opcion.update(simplificacion=simple, svg_entrega=simple["svg"])
     return opcion
 
 
@@ -401,6 +416,9 @@ def motivo_descarte(opcion):
         return "toca_borde_ext"
     if opcion["vector"]["rechazo_2a1"]:
         return "rechazo_2a1"
+    simple = opcion.get("simplificacion")
+    if simple is not None and not simple["llega"]:
+        return "sobre_tope_nodos"
     return None
 
 
@@ -422,12 +440,15 @@ def descartar_repetidas(opciones, umbral=UMBRAL_REPETIDA):
     return salida
 
 
-def procesar_grilla(datos):
-    """Bytes de una grilla (PNG o JPEG, 1024x1024) -> {"mal_formada", "opciones": 4, con su descarte}.
+def procesar_grilla(datos, detail):
+    """Bytes de una grilla (PNG o JPEG, 1024x1024) y el `detail` del logo -> {"mal_formada", "opciones": 4, con su
+    descarte}.
 
     `mal_formada`: algun cuadrante vacio o que toca el corte (como en L0)."""
+    if detail not in DETAILS:
+        raise ValueError(f"detail desconocido: {detail!r} (se esperaba uno de {DETAILS})")
     with Image.open(io.BytesIO(datos)) as imagen:
         partes = cuadrantes(imagen)
-    opciones = [procesar_cuadrante(rgb, q) for q, rgb in enumerate(partes, start=1)]
+    opciones = [procesar_cuadrante(rgb, q, detail) for q, rgb in enumerate(partes, start=1)]
     mal = any(o["raster"]["vacio"] or o["raster"]["toca_corte"] for o in opciones)
     return {"mal_formada": mal, "opciones": descartar_repetidas(opciones)}
