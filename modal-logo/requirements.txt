@@ -1,0 +1,6 @@
+# Versiones con las que se probo la paridad contra L0 (afterhours-ai/tests/test_w6_procesar.py, en Windows con
+# Python 3.14). En la imagen de Modal (Linux) la paridad se vuelve a correr en el paso 7b.
+numpy==2.5.4
+pillow==13.0.0
+resvg_py==0.5.0
+vtracer==0.6.15
