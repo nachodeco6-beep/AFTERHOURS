@@ -67,6 +67,51 @@ class Port(unittest.TestCase):
             chica.engrosar("<svg/>", 1)
 
 
+class Iteracion(unittest.TestCase):
+    """La escalera de w con una medida inyectada: trazo_de(w) -> (trazo, extra). Registra cada w probado."""
+
+    def correr(self, w0, trazo_por_w):
+        probados = []
+
+        def trazo_de(w):
+            probados.append(w)
+            return trazo_por_w(w), {"w": w}
+        return chica.iterar(w0, trazo_de), probados
+
+    def test_factores(self):
+        self.assertEqual(chica.PASO_W, 1.2)
+        self.assertEqual(chica.TOPE_W, 2.0)
+        self.assertEqual([round(f, 6) for f in chica.factores()], [1.0, 1.2, 1.44, 1.728, 2.0])
+
+    def test_llega_con_la_formula(self):
+        r, probados = self.correr(4.0, lambda w: 1.0)
+        self.assertEqual((r["pasos"], r["llega"], probados), (0, True, [4.0]))
+
+    def test_llega_en_el_segundo_paso(self):
+        """Llega recien con 1,44: se queda ahi y no sigue subiendo."""
+        r, probados = self.correr(10.0, lambda w: w / 14.0)
+        self.assertEqual(r["pasos"], 2)
+        self.assertTrue(r["llega"])
+        self.assertAlmostEqual(r["w"], 14.4)
+        self.assertEqual([round(w, 6) for w in probados], [10.0, 12.0, 14.4])
+
+    def test_sin_llegar_se_entrega_con_el_tope(self):
+        r, probados = self.correr(10.0, lambda w: 0.5)
+        self.assertFalse(r["llega"])
+        self.assertEqual(r["pasos"], 4)
+        self.assertEqual(r["w"], 20.0)
+        self.assertEqual(r["extra"], {"w": 20.0})
+        self.assertEqual([round(w, 6) for w in probados], [10.0, 12.0, 14.4, 17.28, 20.0])
+
+    def test_llega_justo_con_el_tope(self):
+        r, _ = self.correr(10.0, lambda w: w / 20.0)
+        self.assertEqual((r["pasos"], r["llega"], r["w"]), (4, True, 20.0))
+
+    def test_sin_contorno_no_itera(self):
+        r, probados = self.correr(0.0, lambda w: 0.9)
+        self.assertEqual((r["pasos"], r["llega"], probados), (0, False, [0.0]))
+
+
 class Chica(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -104,15 +149,26 @@ class Chica(unittest.TestCase):
                 alto, ancho = rgba(v[str(lado)]["svg"]).shape[:2]
                 self.assertEqual(max(alto, ancho), lado)
 
-    def test_w_es_el_de_la_formula_por_lado(self):
+    def test_w_sale_de_la_formula_y_de_la_escalera(self):
         m0 = procesar.medir_mascara(procesar.mascara(procesar.render(self.fina)))
         largo = max(m0["ancho"], m0["alto"])
         for lado in (16, 32):
-            esperado = float(E.numero(chica.ancho_contorno(m0["trazo_px"], largo, lado)))
-            self.assertEqual(self.v[str(lado)]["w"], esperado)
-            self.assertIn(f'stroke-width="{E.numero(esperado)}"', self.v[str(lado)]["svg"])
-        self.assertGreater(self.v["16"]["w"], self.v["32"]["w"])
+            v = self.v[str(lado)]
+            formula = chica.ancho_contorno(m0["trazo_px"], largo, lado)
+            self.assertEqual(v["w_formula"], formula)
+            esperado = float(E.numero(formula * [1, 1.2, 1.44, 1.728, 2][v["pasos"]]))
+            self.assertEqual(v["w"], esperado)
+            self.assertIn(f'stroke-width="{E.numero(esperado)}"', v["svg"])
+        self.assertGreater(self.v["16"]["w_formula"], self.v["32"]["w_formula"])
         self.assertGreater(self.v["32"]["w"], 0)
+
+    def test_agujeros_antes_y_despues(self):
+        """El anillo tiene un agujero; la gruesa, ninguno. El engrosado no puede abrir agujeros nuevos en estos."""
+        for lado in ("16", "32"):
+            self.assertEqual(self.v[lado]["agujeros_antes"], 1)
+            self.assertLessEqual(self.v[lado]["agujeros"], 1)
+            self.assertEqual(self.vg[lado]["agujeros_antes"], 0)
+            self.assertEqual(self.vg[lado]["agujeros"], 0)
 
     def test_caja_e_iou_contra_la_grande_engrosada(self):
         """La caja es la del engrosado (no la de la grande) y el render es el mismo a 512 px."""

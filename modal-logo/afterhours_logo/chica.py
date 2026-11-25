@@ -10,6 +10,10 @@ largo, lado) medido sobre el render de la grande; los paths con stroke del mismo
 uniones y puntas redondeadas; se corre a la caja del engrosado medida en su render (desplazamiento entero, en px de la
 grande): viewBox "0 0 ancho alto" de esa caja y width/height con el lado largo en `lado` px. data-ah-tamano="chico",
 mismo caso, dHash y textura. El trazo se mide sobre la chica como en trazo.md: trazo en px x lado / lado largo.
+
+Iteracion con tope (Santino, 25/11): si con el w de la formula el trazo medido queda < 1 px, w sube por los factores
+FACTORES (x1,2 por paso hasta un tope de 2 veces el w de la formula) y se queda con el primero que llega. Si con el tope
+no llega, se entrega igual con el tope y llega=False. La paridad del port con L0 usa solo la formula (ancho_contorno).
 """
 
 import re
@@ -20,6 +24,30 @@ from . import procesar as P
 LADOS_CHICA = (16, 32)   # D28.3: solo la version chica, de 16 a 32 px
 OBJETIVO_PX = 1.0
 LADO_16 = 16
+PASO_W = 1.2             # Santino, 25/11: pasos fijos de x1,2
+TOPE_W = 2.0             # hasta 2 veces el w de la formula
+
+
+def factores():
+    """Multiplicadores del w de la formula, en orden: 1, 1,2, 1,44, 1,728 y el tope (2)."""
+    salida, f = [1.0], 1.0
+    while f * PASO_W < TOPE_W:
+        f *= PASO_W
+        salida.append(f)
+    salida.append(TOPE_W)
+    return salida
+
+
+def iterar(w0, trazo_de):
+    """{w, pasos, trazo, llega, extra} con w = w0 x factor, el primero cuyo trazo_de(w) -> (trazo, extra) llega a
+    OBJETIVO_PX. Sin llegar, el del tope con llega False. Con w0 <= 0 no se itera (pasos 0)."""
+    lista = factores() if w0 > 0 else [0.0]
+    for pasos, f in enumerate(lista):
+        w = w0 * f if w0 > 0 else 0.0
+        trazo, extra = trazo_de(w)
+        if trazo >= OBJETIVO_PX:
+            return {"w": w, "pasos": pasos, "trazo": trazo, "llega": True, "extra": extra}
+    return {"w": w, "pasos": pasos, "trazo": trazo, "llega": False, "extra": extra}
 
 
 # ----- Port de l0_trazo.py (mismos numeros). ----- #
@@ -97,14 +125,13 @@ def medida(svg):
     return P.medir_mascara(P.mascara(P.render(svg)))
 
 
-def version_chica(svg_grande, lado):
-    """{lado, w, trazo_antes, trazo, llega, bbox, svg} de la version chica de `lado` px (16 o 32)."""
-    if lado not in LADOS_CHICA:
-        raise ValueError(f"la version chica es solo de {LADOS_CHICA} px (D28.3), no de {lado}")
-    g = leer_grande(svg_grande)
-    datos = {"caso": g["caso"], "dhash": g["dhash"], "textura": g["textura"], "color": g["fill"], "tamano": "chico"}
-    m0 = medida(svg_grande)
-    w = ancho_contorno(m0["trazo_px"], max(m0["ancho"], m0["alto"]), lado)
+def agujeros(mask):
+    """Agujeros de al menos MOTA_PX de una mascara (como trazo.md)."""
+    return sum(1 for a in P.agujeros(mask) if a >= P.MOTA_PX)
+
+
+def armar_chica(g, datos, lado, w):
+    """(trazo medido, {bbox, svg, agujeros}) de la chica con contorno w (se escribe con 2 decimales)."""
     trazo = E.numero(w)
     trazo = None if trazo == "0" else trazo
     engrosado = E.armar(g["ancho"], g["alto"], g["ds"], trazo=trazo, **datos)
@@ -117,10 +144,27 @@ def version_chica(svg_grande, lado):
     a_escala_1 = E.armar(E.numero(bw), E.numero(bh), ds, trazo=trazo, **datos)
     svg = E.armar(E.numero(bw), E.numero(bh), ds, trazo=trazo, width=E.numero(bw * escala),
                   height=E.numero(bh * escala), **datos)
-    m2 = medida(a_escala_1)
+    mask = P.mascara(P.render(a_escala_1))
+    m2 = P.medir_mascara(mask)
     final = round(m2["trazo_16"] * lado / LADO_16, 3)
-    return {"lado": lado, "w": float(trazo or 0), "trazo_antes": round(m0["trazo_16"] * lado / LADO_16, 3),
-            "trazo": final, "llega": final >= OBJETIVO_PX, "bbox": [x0, y0, x1, y1], "svg": svg}
+    return final, {"w": float(trazo or 0), "bbox": [x0, y0, x1, y1], "svg": svg, "agujeros": agujeros(mask)}
+
+
+def version_chica(svg_grande, lado):
+    """{lado, w_formula, w, pasos, trazo_antes, trazo, llega, agujeros_antes, agujeros, bbox, svg} de la version chica
+    de `lado` px (16 o 32), con la iteracion de w."""
+    if lado not in LADOS_CHICA:
+        raise ValueError(f"la version chica es solo de {LADOS_CHICA} px (D28.3), no de {lado}")
+    g = leer_grande(svg_grande)
+    datos = {"caso": g["caso"], "dhash": g["dhash"], "textura": g["textura"], "color": g["fill"], "tamano": "chico"}
+    mask0 = P.mascara(P.render(svg_grande))
+    m0 = P.medir_mascara(mask0)
+    w0 = ancho_contorno(m0["trazo_px"], max(m0["ancho"], m0["alto"]), lado)
+    r = iterar(w0, lambda w: armar_chica(g, datos, lado, w))
+    return {"lado": lado, "w_formula": w0, "w": r["extra"]["w"], "pasos": r["pasos"],
+            "trazo_antes": round(m0["trazo_16"] * lado / LADO_16, 3), "trazo": r["trazo"], "llega": r["llega"],
+            "agujeros_antes": agujeros(mask0), "agujeros": r["extra"]["agujeros"], "bbox": r["extra"]["bbox"],
+            "svg": r["extra"]["svg"]}
 
 
 def versiones(svg_grande):
