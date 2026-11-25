@@ -1,8 +1,9 @@
 {
   "generado_por": "afterhours-ai/scripts/w6_clip_tokens.py",
-  "medido": "2026-11-25T19:31:04Z",
-  "logo_prompt_sha256": "356038498bf648c05e22d94b783fe0a5e1d5eabf7da3a5ebdac9b67967de94ea",
+  "medido": "2026-11-25T20:00:58Z",
+  "logo_prompt_sha256": "e5e7361454989b031ab575cddc08f553f7a405488007dd30d48f5d471dba4a72",
   "limite": 75,
+  "otra_posicion": "2x2 grid of four different logo symbols. {stroke}. {shape}. Solid black on pure white, flat, no text, no letters, no frame, centered with margin. {detail}.",
   "tokenizer": {
     "modelo": "black-forest-labs/FLUX.1-schnell",
     "revision": "741f7c3ce8b383c54771c7003378a50191e9efe9",
@@ -20,213 +21,222 @@
       "stroke": "heavy",
       "shape": "square",
       "detail": "simple",
-      "prefijo": "2x2 grid of four different logo symbols. very thick uniform strokes. compact square silhouette. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
-      "clip_tokens": 40,
-      "clip_tokens_con_detail": 46
-    },
-    {
-      "stroke": "heavy",
-      "shape": "square",
-      "detail": "detailed",
-      "prefijo": "2x2 grid of four different logo symbols. very thick uniform strokes. compact square silhouette. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
-      "clip_tokens": 40,
-      "clip_tokens_con_detail": 49
-    },
-    {
-      "stroke": "heavy",
-      "shape": "round",
-      "detail": "simple",
-      "prefijo": "2x2 grid of four different logo symbols. very thick uniform strokes. compact round silhouette. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
-      "clip_tokens": 40,
-      "clip_tokens_con_detail": 46
-    },
-    {
-      "stroke": "heavy",
-      "shape": "round",
-      "detail": "detailed",
-      "prefijo": "2x2 grid of four different logo symbols. very thick uniform strokes. compact round silhouette. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
-      "clip_tokens": 40,
-      "clip_tokens_con_detail": 49
-    },
-    {
-      "stroke": "heavy",
-      "shape": "wide",
-      "detail": "simple",
-      "prefijo": "2x2 grid of four different logo symbols. very thick uniform strokes. compact wide silhouette, at most twice as wide as tall. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
-      "clip_tokens": 48,
-      "clip_tokens_con_detail": 54
-    },
-    {
-      "stroke": "heavy",
-      "shape": "wide",
-      "detail": "detailed",
-      "prefijo": "2x2 grid of four different logo symbols. very thick uniform strokes. compact wide silhouette, at most twice as wide as tall. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
-      "clip_tokens": 48,
-      "clip_tokens_con_detail": 57
-    },
-    {
-      "stroke": "heavy",
-      "shape": "tall",
-      "detail": "simple",
-      "prefijo": "2x2 grid of four different logo symbols. very thick uniform strokes. compact tall silhouette, at most twice as tall as wide. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
-      "clip_tokens": 48,
-      "clip_tokens_con_detail": 54
-    },
-    {
-      "stroke": "heavy",
-      "shape": "tall",
-      "detail": "detailed",
-      "prefijo": "2x2 grid of four different logo symbols. very thick uniform strokes. compact tall silhouette, at most twice as tall as wide. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
-      "clip_tokens": 48,
-      "clip_tokens_con_detail": 57
-    },
-    {
-      "stroke": "bold",
-      "shape": "square",
-      "detail": "simple",
-      "prefijo": "2x2 grid of four different logo symbols. bold strokes. compact square silhouette. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
-      "clip_tokens": 38,
-      "clip_tokens_con_detail": 44
-    },
-    {
-      "stroke": "bold",
-      "shape": "square",
-      "detail": "detailed",
-      "prefijo": "2x2 grid of four different logo symbols. bold strokes. compact square silhouette. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
-      "clip_tokens": 38,
-      "clip_tokens_con_detail": 47
-    },
-    {
-      "stroke": "bold",
-      "shape": "round",
-      "detail": "simple",
-      "prefijo": "2x2 grid of four different logo symbols. bold strokes. compact round silhouette. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
-      "clip_tokens": 38,
-      "clip_tokens_con_detail": 44
-    },
-    {
-      "stroke": "bold",
-      "shape": "round",
-      "detail": "detailed",
-      "prefijo": "2x2 grid of four different logo symbols. bold strokes. compact round silhouette. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
-      "clip_tokens": 38,
-      "clip_tokens_con_detail": 47
-    },
-    {
-      "stroke": "bold",
-      "shape": "wide",
-      "detail": "simple",
-      "prefijo": "2x2 grid of four different logo symbols. bold strokes. compact wide silhouette, at most twice as wide as tall. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
+      "prefijo": "2x2 grid of four different logo symbols. very thick uniform strokes. compact square silhouette. Minimal detail, few shapes. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
       "clip_tokens": 46,
-      "clip_tokens_con_detail": 52
+      "clip_tokens_otra_posicion": 46
+    },
+    {
+      "stroke": "heavy",
+      "shape": "square",
+      "detail": "detailed",
+      "prefijo": "2x2 grid of four different logo symbols. very thick uniform strokes. compact square silhouette. Rich interior detail with clean, solid shapes. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
+      "clip_tokens": 49,
+      "clip_tokens_otra_posicion": 49
+    },
+    {
+      "stroke": "heavy",
+      "shape": "round",
+      "detail": "simple",
+      "prefijo": "2x2 grid of four different logo symbols. very thick uniform strokes. compact round silhouette. Minimal detail, few shapes. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
+      "clip_tokens": 46,
+      "clip_tokens_otra_posicion": 46
+    },
+    {
+      "stroke": "heavy",
+      "shape": "round",
+      "detail": "detailed",
+      "prefijo": "2x2 grid of four different logo symbols. very thick uniform strokes. compact round silhouette. Rich interior detail with clean, solid shapes. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
+      "clip_tokens": 49,
+      "clip_tokens_otra_posicion": 49
+    },
+    {
+      "stroke": "heavy",
+      "shape": "wide",
+      "detail": "simple",
+      "prefijo": "2x2 grid of four different logo symbols. very thick uniform strokes. compact wide silhouette, at most twice as wide as tall. Minimal detail, few shapes. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
+      "clip_tokens": 54,
+      "clip_tokens_otra_posicion": 54
+    },
+    {
+      "stroke": "heavy",
+      "shape": "wide",
+      "detail": "detailed",
+      "prefijo": "2x2 grid of four different logo symbols. very thick uniform strokes. compact wide silhouette, at most twice as wide as tall. Rich interior detail with clean, solid shapes. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
+      "clip_tokens": 57,
+      "clip_tokens_otra_posicion": 57
+    },
+    {
+      "stroke": "heavy",
+      "shape": "tall",
+      "detail": "simple",
+      "prefijo": "2x2 grid of four different logo symbols. very thick uniform strokes. compact tall silhouette, at most twice as tall as wide. Minimal detail, few shapes. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
+      "clip_tokens": 54,
+      "clip_tokens_otra_posicion": 54
+    },
+    {
+      "stroke": "heavy",
+      "shape": "tall",
+      "detail": "detailed",
+      "prefijo": "2x2 grid of four different logo symbols. very thick uniform strokes. compact tall silhouette, at most twice as tall as wide. Rich interior detail with clean, solid shapes. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
+      "clip_tokens": 57,
+      "clip_tokens_otra_posicion": 57
+    },
+    {
+      "stroke": "bold",
+      "shape": "square",
+      "detail": "simple",
+      "prefijo": "2x2 grid of four different logo symbols. bold strokes. compact square silhouette. Minimal detail, few shapes. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
+      "clip_tokens": 44,
+      "clip_tokens_otra_posicion": 44
+    },
+    {
+      "stroke": "bold",
+      "shape": "square",
+      "detail": "detailed",
+      "prefijo": "2x2 grid of four different logo symbols. bold strokes. compact square silhouette. Rich interior detail with clean, solid shapes. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
+      "clip_tokens": 47,
+      "clip_tokens_otra_posicion": 47
+    },
+    {
+      "stroke": "bold",
+      "shape": "round",
+      "detail": "simple",
+      "prefijo": "2x2 grid of four different logo symbols. bold strokes. compact round silhouette. Minimal detail, few shapes. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
+      "clip_tokens": 44,
+      "clip_tokens_otra_posicion": 44
+    },
+    {
+      "stroke": "bold",
+      "shape": "round",
+      "detail": "detailed",
+      "prefijo": "2x2 grid of four different logo symbols. bold strokes. compact round silhouette. Rich interior detail with clean, solid shapes. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
+      "clip_tokens": 47,
+      "clip_tokens_otra_posicion": 47
+    },
+    {
+      "stroke": "bold",
+      "shape": "wide",
+      "detail": "simple",
+      "prefijo": "2x2 grid of four different logo symbols. bold strokes. compact wide silhouette, at most twice as wide as tall. Minimal detail, few shapes. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
+      "clip_tokens": 52,
+      "clip_tokens_otra_posicion": 52
     },
     {
       "stroke": "bold",
       "shape": "wide",
       "detail": "detailed",
-      "prefijo": "2x2 grid of four different logo symbols. bold strokes. compact wide silhouette, at most twice as wide as tall. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
-      "clip_tokens": 46,
-      "clip_tokens_con_detail": 55
+      "prefijo": "2x2 grid of four different logo symbols. bold strokes. compact wide silhouette, at most twice as wide as tall. Rich interior detail with clean, solid shapes. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
+      "clip_tokens": 55,
+      "clip_tokens_otra_posicion": 55
     },
     {
       "stroke": "bold",
       "shape": "tall",
       "detail": "simple",
-      "prefijo": "2x2 grid of four different logo symbols. bold strokes. compact tall silhouette, at most twice as tall as wide. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
-      "clip_tokens": 46,
-      "clip_tokens_con_detail": 52
+      "prefijo": "2x2 grid of four different logo symbols. bold strokes. compact tall silhouette, at most twice as tall as wide. Minimal detail, few shapes. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
+      "clip_tokens": 52,
+      "clip_tokens_otra_posicion": 52
     },
     {
       "stroke": "bold",
       "shape": "tall",
       "detail": "detailed",
-      "prefijo": "2x2 grid of four different logo symbols. bold strokes. compact tall silhouette, at most twice as tall as wide. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
-      "clip_tokens": 46,
-      "clip_tokens_con_detail": 55
+      "prefijo": "2x2 grid of four different logo symbols. bold strokes. compact tall silhouette, at most twice as tall as wide. Rich interior detail with clean, solid shapes. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
+      "clip_tokens": 55,
+      "clip_tokens_otra_posicion": 55
     },
     {
       "stroke": "medium",
       "shape": "square",
       "detail": "simple",
-      "prefijo": "2x2 grid of four different logo symbols. medium-weight uniform strokes. compact square silhouette. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
-      "clip_tokens": 41,
-      "clip_tokens_con_detail": 47
+      "prefijo": "2x2 grid of four different logo symbols. medium-weight uniform strokes. compact square silhouette. Minimal detail, few shapes. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
+      "clip_tokens": 47,
+      "clip_tokens_otra_posicion": 47
     },
     {
       "stroke": "medium",
       "shape": "square",
       "detail": "detailed",
-      "prefijo": "2x2 grid of four different logo symbols. medium-weight uniform strokes. compact square silhouette. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
-      "clip_tokens": 41,
-      "clip_tokens_con_detail": 50
+      "prefijo": "2x2 grid of four different logo symbols. medium-weight uniform strokes. compact square silhouette. Rich interior detail with clean, solid shapes. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
+      "clip_tokens": 50,
+      "clip_tokens_otra_posicion": 50
     },
     {
       "stroke": "medium",
       "shape": "round",
       "detail": "simple",
-      "prefijo": "2x2 grid of four different logo symbols. medium-weight uniform strokes. compact round silhouette. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
-      "clip_tokens": 41,
-      "clip_tokens_con_detail": 47
+      "prefijo": "2x2 grid of four different logo symbols. medium-weight uniform strokes. compact round silhouette. Minimal detail, few shapes. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
+      "clip_tokens": 47,
+      "clip_tokens_otra_posicion": 47
     },
     {
       "stroke": "medium",
       "shape": "round",
       "detail": "detailed",
-      "prefijo": "2x2 grid of four different logo symbols. medium-weight uniform strokes. compact round silhouette. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
-      "clip_tokens": 41,
-      "clip_tokens_con_detail": 50
+      "prefijo": "2x2 grid of four different logo symbols. medium-weight uniform strokes. compact round silhouette. Rich interior detail with clean, solid shapes. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
+      "clip_tokens": 50,
+      "clip_tokens_otra_posicion": 50
     },
     {
       "stroke": "medium",
       "shape": "wide",
       "detail": "simple",
-      "prefijo": "2x2 grid of four different logo symbols. medium-weight uniform strokes. compact wide silhouette, at most twice as wide as tall. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
-      "clip_tokens": 49,
-      "clip_tokens_con_detail": 55
+      "prefijo": "2x2 grid of four different logo symbols. medium-weight uniform strokes. compact wide silhouette, at most twice as wide as tall. Minimal detail, few shapes. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
+      "clip_tokens": 55,
+      "clip_tokens_otra_posicion": 55
     },
     {
       "stroke": "medium",
       "shape": "wide",
       "detail": "detailed",
-      "prefijo": "2x2 grid of four different logo symbols. medium-weight uniform strokes. compact wide silhouette, at most twice as wide as tall. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
-      "clip_tokens": 49,
-      "clip_tokens_con_detail": 58
+      "prefijo": "2x2 grid of four different logo symbols. medium-weight uniform strokes. compact wide silhouette, at most twice as wide as tall. Rich interior detail with clean, solid shapes. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
+      "clip_tokens": 58,
+      "clip_tokens_otra_posicion": 58
     },
     {
       "stroke": "medium",
       "shape": "tall",
       "detail": "simple",
-      "prefijo": "2x2 grid of four different logo symbols. medium-weight uniform strokes. compact tall silhouette, at most twice as tall as wide. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
-      "clip_tokens": 49,
-      "clip_tokens_con_detail": 55
+      "prefijo": "2x2 grid of four different logo symbols. medium-weight uniform strokes. compact tall silhouette, at most twice as tall as wide. Minimal detail, few shapes. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
+      "clip_tokens": 55,
+      "clip_tokens_otra_posicion": 55
     },
     {
       "stroke": "medium",
       "shape": "tall",
       "detail": "detailed",
-      "prefijo": "2x2 grid of four different logo symbols. medium-weight uniform strokes. compact tall silhouette, at most twice as tall as wide. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
-      "clip_tokens": 49,
-      "clip_tokens_con_detail": 58
+      "prefijo": "2x2 grid of four different logo symbols. medium-weight uniform strokes. compact tall silhouette, at most twice as tall as wide. Rich interior detail with clean, solid shapes. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
+      "clip_tokens": 58,
+      "clip_tokens_otra_posicion": 58
     }
   ],
   "ejemplos": [
     {
       "brand_name": "Pulso Lento",
-      "prompt": "2x2 grid of four different logo symbols. medium-weight uniform strokes. compact wide silhouette, at most twice as wide as tall. Solid black on pure white, flat, no text, no letters, no frame, centered with margin. Subject: a tattoo machine seen from the side. Style: precise, engraved, quiet. Rich interior detail with clean, solid shapes. Recognizable at 16x16 pixels.",
+      "prompt": "2x2 grid of four different logo symbols. medium-weight uniform strokes. compact wide silhouette, at most twice as wide as tall. Rich interior detail with clean, solid shapes. Solid black on pure white, flat, no text, no letters, no frame, centered with margin. Subject: a tattoo machine seen from the side. Style: precise, engraved, quiet. Recognizable at 16x16 pixels.",
       "clip_tokens_prompt": 85,
-      "prefijo_intacto": true
+      "prefijo_intacto": true,
+      "detail_visto": true,
+      "visto_por_clip": "2 x 2 grid of four different logo symbols . medium - weight uniform strokes . compact wide silhouette , at most twice as wide as tall . rich interior detail with clean , solid shapes . solid black on pure white , flat , no text , no letters , no frame , centered with margin . subject : a tattoo machine seen from the side . style : precise , engraved , quiet",
+      "cortado_por_clip": ". recognizable at 1 6 x 1 6 pixels ."
     },
     {
       "brand_name": "Patio Musgo",
-      "prompt": "2x2 grid of four different logo symbols. bold strokes. compact round silhouette. Solid black on pure white, flat, no text, no letters, no frame, centered with margin. Subject: a watering can tilted to one side. Style: friendly, handmade, organic. Minimal detail, few shapes. Recognizable at 16x16 pixels.",
+      "prompt": "2x2 grid of four different logo symbols. bold strokes. compact round silhouette. Minimal detail, few shapes. Solid black on pure white, flat, no text, no letters, no frame, centered with margin. Subject: a watering can tilted to one side. Style: friendly, handmade, organic. Recognizable at 16x16 pixels.",
       "clip_tokens_prompt": 72,
-      "prefijo_intacto": true
+      "prefijo_intacto": true,
+      "detail_visto": true,
+      "visto_por_clip": "2 x 2 grid of four different logo symbols . bold strokes . compact round silhouette . minimal detail , few shapes . solid black on pure white , flat , no text , no letters , no frame , centered with margin . subject : a watering can tilted to one side . style : friendly , handmade , organic . recognizable at 1 6 x 1 6 pixels .",
+      "cortado_por_clip": ""
     },
     {
       "brand_name": "Guante Sur",
-      "prompt": "2x2 grid of four different logo symbols. very thick uniform strokes. compact tall silhouette, at most twice as tall as wide. Solid black on pure white, flat, no text, no letters, no frame, centered with margin. Subject: a pair of boxing gloves hanging from a hook. Style: raw, blunt, poster-like. Minimal detail, few shapes. Recognizable at 16x16 pixels.",
+      "prompt": "2x2 grid of four different logo symbols. very thick uniform strokes. compact tall silhouette, at most twice as tall as wide. Minimal detail, few shapes. Solid black on pure white, flat, no text, no letters, no frame, centered with margin. Subject: a pair of boxing gloves hanging from a hook. Style: raw, blunt, poster-like. Recognizable at 16x16 pixels.",
       "clip_tokens_prompt": 85,
-      "prefijo_intacto": true
+      "prefijo_intacto": true,
+      "detail_visto": true,
+      "visto_por_clip": "2 x 2 grid of four different logo symbols . very thick uniform strokes . compact tall silhouette , at most twice as tall as wide . minimal detail , few shapes . solid black on pure white , flat , no text , no letters , no frame , centered with margin . subject : a pair of boxing gloves hanging from a hook . style : raw , blunt , poster - like",
+      "cortado_por_clip": ". recognizable at 1 6 x 1 6 pixels ."
     }
   ],
   "problemas": []

@@ -43,9 +43,11 @@ test('there is one phrase per value of the schema, no more and no less', () => {
   }
 })
 
-test('stroke and shape go in the prefix; subject, style and detail in the tail', () => {
-  assert.deepEqual(placeholders(LOGO_PROMPT.prefijo), ['stroke', 'shape'])
-  assert.deepEqual(placeholders(LOGO_PROMPT.cola), ['subject', 'style', 'detail'])
+test('stroke, shape and detail go in the prefix (inside CLIP); subject and style in the tail', () => {
+  assert.deepEqual(placeholders(LOGO_PROMPT.prefijo), ['stroke', 'shape', 'detail'])
+  assert.deepEqual(placeholders(LOGO_PROMPT.cola), ['subject', 'style'])
+  // detail goes right before the fixed block (Santino, 25/11: on a tie with the end of the prefix, this position)
+  assert.ok(LOGO_PROMPT.prefijo.includes('{shape}. {detail}. Solid black on pure white'), LOGO_PROMPT.prefijo)
 })
 
 test('no text of the file asks for fine strokes (in L0, 90 % came out too fine)', () => {
@@ -77,7 +79,7 @@ test('each phrase appears in its own case and in no other, in its part of the pr
   for (const c of allCases()) {
     const out = buildLogoPrompt({ ...c, subject: 'a kettle', style: 'woodcut' })
     for (const [field, part, other] of [['stroke', 'prefijo', 'cola'], ['shape', 'prefijo', 'cola'],
-      ['detail', 'cola', 'prefijo']]) {
+      ['detail', 'prefijo', 'cola']]) {
       for (const [value, text] of Object.entries(LOGO_PROMPT[field])) {
         assert.equal(out[part].includes(text), value === c[field], `${field}=${value} en ${JSON.stringify(c)}`)
         assert.ok(!out[other].includes(text), `${field}=${value} fuera de lugar`)
@@ -92,10 +94,10 @@ test('one case, word by word', () => {
     detail: 'detailed',
   })
   assert.equal(out.prefijo, '2x2 grid of four different logo symbols. very thick uniform strokes. compact wide '
-    + 'silhouette, at most twice as wide as tall. Solid black on pure white, flat, no text, no letters, no frame, '
-    + 'centered with margin.')
-  assert.equal(out.cola, 'Subject: a watering can tilted to one side. Style: woodcut, soft corners. Rich interior '
-    + 'detail with clean, solid shapes. Recognizable at 16x16 pixels.')
+    + 'silhouette, at most twice as wide as tall. Rich interior detail with clean, solid shapes. Solid black on pure '
+    + 'white, flat, no text, no letters, no frame, centered with margin.')
+  assert.equal(out.cola, 'Subject: a watering can tilted to one side. Style: woodcut, soft corners. Recognizable at '
+    + '16x16 pixels.')
 })
 
 test('an unknown value is an error, also an inherited key', () => {
@@ -109,7 +111,8 @@ test('an unknown value is an error, also an inherited key', () => {
 test('model text stays literal: no $ patterns, no placeholders filled twice', () => {
   const out = buildLogoPrompt({ subject: "a $& sign and {style} and $'", style: '{detail}', stroke: 'bold',
     shape: 'round', detail: 'simple' })
-  assert.ok(out.cola.startsWith("Subject: a $& sign and {style} and $'. Style: {detail}. Minimal detail"), out.cola)
+  assert.equal(out.cola, "Subject: a $& sign and {style} and $'. Style: {detail}. Recognizable at 16x16 pixels.")
+  assert.ok(out.prefijo.includes('. Minimal detail, few shapes. '), out.prefijo)
 })
 
 test('a final period or space is not doubled, and a field that is only periods is an error', () => {
@@ -154,7 +157,9 @@ test('the measured file has the 24 cases, with the same prefix the Worker builds
     const out = buildLogoPrompt({ subject: 'a kettle', style: 'woodcut', stroke: c.stroke, shape: c.shape, detail: c.detail })
     assert.equal(out.prefijo, c.prefijo, JSON.stringify(c))
     assert.ok(Number.isInteger(c.clip_tokens) && c.clip_tokens <= CLIP.limite, JSON.stringify(c))
-    assert.ok(Number.isInteger(c.clip_tokens_con_detail) && c.clip_tokens_con_detail > c.clip_tokens, JSON.stringify(c))
+    // the other position of the detail phrase was measured too, and it is not shorter
+    assert.ok(Number.isInteger(c.clip_tokens_otra_posicion) && c.clip_tokens_otra_posicion >= c.clip_tokens,
+      JSON.stringify(c))
   }
   assert.deepEqual(CLIP.problemas, [])
 })
@@ -167,5 +172,12 @@ test('the full prompts of the 3 examples are the same in Python and here, and CL
   assert.equal(logos.length, 3)
   assert.deepEqual(CLIP.ejemplos.map((e) => [e.brand_name, e.prompt]),
     logos.map((logo) => [logo.brand_name, buildLogoPrompt(logo).prompt]))
-  for (const e of CLIP.ejemplos) assert.equal(e.prefijo_intacto, true, e.brand_name)
+  const squash = (text) => text.toLowerCase().replace(/\s+/g, '')
+  for (const [i, e] of CLIP.ejemplos.entries()) {
+    assert.equal(e.prefijo_intacto, true, e.brand_name)
+    assert.equal(e.detail_visto, true, e.brand_name)
+    // what CLIP really sees (decode of its first 77 tokens) has the detail phrase; the decode spaces out punctuation
+    assert.ok(squash(e.visto_por_clip).includes(squash(LOGO_PROMPT.detail[logos[i].detail])), e.visto_por_clip)
+    assert.equal(e.cortado_por_clip === '', e.clip_tokens_prompt <= CLIP.limite, e.brand_name)
+  }
 })

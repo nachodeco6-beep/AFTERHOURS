@@ -1,8 +1,8 @@
 {
   "provisional": true,
-  "nota": "Prompt de imagen del logo (W6, D28.2). Lo arma el código, nunca la IA de texto. El prefijo tiene que entrar en los 75 tokens de CLIP (se mide con el tokenizer de schnell: logo_prompt_clip.json); la cola llega solo a T5. Frases PROVISIONALES: se miden en la demo.",
-  "prefijo": "2x2 grid of four different logo symbols. {stroke}. {shape}. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
-  "cola": "Subject: {subject}. Style: {style}. {detail}. Recognizable at 16x16 pixels.",
+  "nota": "Prompt de imagen del logo (W6, D28.2). Lo arma el código, nunca la IA de texto. Trazo, forma y detalle van en el prefijo, que tiene que entrar en los 75 tokens de CLIP (se mide con el tokenizer de schnell: logo_prompt_clip.json); la cola (sujeto y estilo) llega solo a T5. Frases PROVISIONALES: se miden en la demo.",
+  "prefijo": "2x2 grid of four different logo symbols. {stroke}. {shape}. {detail}. Solid black on pure white, flat, no text, no letters, no frame, centered with margin.",
+  "cola": "Subject: {subject}. Style: {style}. Recognizable at 16x16 pixels.",
   "stroke": {
     "heavy": "very thick uniform strokes",
     "bold": "bold strokes",
