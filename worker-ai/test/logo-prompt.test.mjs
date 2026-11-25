@@ -1,5 +1,6 @@
 // Tests for the logo's image prompt (W6, step 2), against the real logo_prompt.json and schema. Run with «npm test».
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { buildLogoPrompt, fillTemplate, LOGO_PROMPT } from '../src/logo-prompt.ts'
@@ -133,4 +134,38 @@ test('a template with a placeholder that has no value is an error, not left in t
   assert.throws(() => fillTemplate('{a} and {c}.', { a: '1', b: '2' }),
     /La plantilla del logo tiene un placeholder desconocido: \{c\}/)
   assert.throws(() => fillTemplate('{constructor}', {}), /placeholder desconocido: \{constructor\}/)
+})
+
+// shared/ai/logo_prompt_clip.json: measured with schnell's CLIP tokenizer (afterhours-ai/scripts/w6_clip_tokens.py, Modal CPU).
+const CLIP = JSON.parse(readFileSync(new URL('../../shared/ai/logo_prompt_clip.json', import.meta.url), 'utf8'))
+const PROMPT_TEXT = readFileSync(new URL('../../shared/ai/logo_prompt.json', import.meta.url), 'utf8')
+
+test('the CLIP counts were measured on the current phrases (same sha, line endings aside)', () => {
+  const sha = createHash('sha256').update(PROMPT_TEXT.replace(/\r\n/g, '\n'), 'utf8').digest('hex')
+  assert.equal(CLIP.logo_prompt_sha256, sha)
+})
+
+test('the measured file has the 24 cases, with the same prefix the Worker builds, and each fits in 75 CLIP tokens', () => {
+  assert.equal(CLIP.limite, LOGO_PROMPT.clip_max_tokens)
+  assert.equal(CLIP.tokenizer.model_max_length, 77)
+  assert.equal(CLIP.tokenizer.subfolder, 'tokenizer')
+  assert.deepEqual(CLIP.casos.map(({ stroke, shape, detail }) => ({ stroke, shape, detail })), allCases())
+  for (const c of CLIP.casos) {
+    const out = buildLogoPrompt({ subject: 'a kettle', style: 'woodcut', stroke: c.stroke, shape: c.shape, detail: c.detail })
+    assert.equal(out.prefijo, c.prefijo, JSON.stringify(c))
+    assert.ok(Number.isInteger(c.clip_tokens) && c.clip_tokens <= CLIP.limite, JSON.stringify(c))
+    assert.ok(Number.isInteger(c.clip_tokens_con_detail) && c.clip_tokens_con_detail > c.clip_tokens, JSON.stringify(c))
+  }
+  assert.deepEqual(CLIP.problemas, [])
+})
+
+test('the full prompts of the 3 examples are the same in Python and here, and CLIP sees their prefix whole', () => {
+  const TEMPLATE = readFileSync(new URL('../../shared/ai/brandbook_system_prompt_v4.md', import.meta.url), 'utf8')
+    .replace(/\r\n/g, '\n')
+  const examples = TEMPLATE.slice(TEMPLATE.indexOf('## Ejemplos'))
+  const logos = [...examples.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => JSON.parse(m[1]).logo)
+  assert.equal(logos.length, 3)
+  assert.deepEqual(CLIP.ejemplos.map((e) => [e.brand_name, e.prompt]),
+    logos.map((logo) => [logo.brand_name, buildLogoPrompt(logo).prompt]))
+  for (const e of CLIP.ejemplos) assert.equal(e.prefijo_intacto, true, e.brand_name)
 })
