@@ -83,8 +83,39 @@ test('without a concept nothing is excused', () => {
   }
 })
 
+const CORDOBA = 'Marca de ropa de skate de Córdoba: remeras, buzos y gorras. Serigrafía artesanal, ediciones limitadas, gráfica de fotocopia y collage.'
+const ASCII_REASON = 'tiene caracteres no ASCII (tildes o enie): no parece ingles'
+// Same cases as AccentedNamesInConcept in test_validate.py (W6 step 0, the "Córdoba" bug).
+const ACCENTED_PASSES = [
+  ['Córdoba skate culture', CORDOBA], // GQ120's real output for p02 in L0, attempt 1
+  ['Córdoba skate park urban', CORDOBA], // attempt 2
+  ['Córdoba skate', 'Skate de Cordoba'], // accents don't count (Santino, 25/11)
+  ['córdoba skate', 'SKATE DE CÓRDOBA'],
+  ['Córdoba skate', CORDOBA], // combining accent (NFD)
+  ['Bodegón de Ñandú bar', 'Bodegón de Ñandú'], // both rules together
+]
+const ACCENTED_REJECTED = [
+  ['Córdoba skate culture', SKATERS, ASCII_REASON], // the concept doesn't have it
+  ['Córdoba', CORDOBA, ASCII_REASON], // the query is only the name
+  ['CÓRDOBA', CORDOBA, ASCII_REASON],
+  ['Ñ', 'Ñ', ASCII_REASON],
+  ['Córdoba de noche', CORDOBA, 'contiene palabras del espanol: de'],
+  ['Bodegón de Ñandú', 'Bodegón de Ñandú', 'contiene palabras del espanol: de'], // nothing left outside
+  ['Córdoba’s skate', CORDOBA, ASCII_REASON], // a curly apostrophe is not a letter
+  ['Córdoba skate ¡', CORDOBA, ASCII_REASON],
+  ['Córdoba skate', 'Cordobanos skate', ASCII_REASON], // whole words
+  ['Córdoba skate', undefined, ASCII_REASON],
+  ['Córdoba skate', '', ASCII_REASON],
+]
+
+test('a word with an accent that the concept already has is excused', () => {
+  for (const [query, concept] of ACCENTED_PASSES) assert.equal(notEnglishReason(query, concept), null, query)
+  for (const [query, concept, reason] of ACCENTED_REJECTED) assert.equal(notEnglishReason(query, concept), reason, query)
+  for (const [query] of ACCENTED_PASSES) assert.equal(notEnglishReason(query), ASCII_REASON, query)
+})
+
 test('the other language rules do not look at the concept', () => {
-  assert.match(notEnglishReason('Bodegón de Ñandú bar', 'Bodegón de Ñandú'), /no ASCII/)
+  // Until W6 step 0 this pinned "Bodegón de Ñandú bar" as invalid for ASCII: that was the "Córdoba" bug. It passes now.
   assert.equal(notEnglishReason('1234', '1234 de 1234'), 'no tiene letras')
   assert.equal(notEnglishReason('  ', SKATERS), 'vacia')
   assert.equal(notEnglishReason('mar plata', 'mar plata'), null)

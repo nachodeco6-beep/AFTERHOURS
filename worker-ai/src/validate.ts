@@ -64,23 +64,47 @@ function namedSpanCovers(words: string[], conceptWords: string[]): boolean[] {
   return covered
 }
 
-/** What stays outside the names has to have at least one word, and none on the list. */
-function isExcusedByConcept(words: string[], concept: string): boolean {
-  const covered = namedSpanCovers(words, normalizeText(concept).match(/[a-z]+/g) ?? [])
-  const outside = words.filter((_, i) => !covered[i])
+/**
+ * What stays outside the names has to have at least one word, and none on the list. A name is a run from
+ * namedSpanCovers or a word with an accent that the concept already has (named). Same as is_excused_by_concept.
+ */
+function isExcusedByConcept(words: string[], named: boolean[], concept: string): boolean {
+  const spans = namedSpanCovers(words, normalizeText(concept).match(/[a-z]+/g) ?? [])
+  const outside = words.filter((_, i) => !(spans[i] || named[i]))
   return outside.length > 0 && !outside.some((w) => SPANISH_STOPWORDS.has(w))
 }
 
-/** Returns why a query doesn't look like English, or null when it does. */
+const isAscii = (text: string): boolean => /^[\x00-\x7f]*$/.test(text)
+const isLetter = (c: string): boolean => /^\p{L}$/u.test(c)
+/** Runs of letters. On ASCII text it gives the same as [a-z]+ on the lowercased text. */
+const letterWords = (text: string): string[] => text.match(/\p{L}+/gu) ?? []
+/** No accents: "córdoba" -> "cordoba". Same as normalizeText, for one word. */
+const stripMarks = (word: string): string => word.normalize('NFD').replace(/\p{Mn}/gu, '')
+
+const ASCII_REASON = 'tiene caracteres no ASCII (tildes o enie): no parece ingles'
+
+/**
+ * Returns why a query doesn't look like English, or null when it does. Same rules as is_english in validate.py:
+ * a word with an accent is excused only if the concept already has it (compared without accents or case),
+ * anything else outside ASCII that is not a letter never is, and what was excused can't be the whole query.
+ */
 export function notEnglishReason(query: string, concept?: string): string | null {
-  const q = query.trim()
-  if (!q) return 'vacia'
-  if ([...q].some((c) => c.codePointAt(0)! > 127)) return 'tiene caracteres no ASCII (tildes o enie): no parece ingles'
-  if (!/[A-Za-z]/.test(q)) return 'no tiene letras'
-  const words = q.toLowerCase().match(/[a-z]+/g) ?? []
+  const trimmed = query.trim()
+  if (!trimmed) return 'vacia'
+  const q = trimmed.normalize('NFC')
+  const tokens = letterWords(q.toLowerCase())
+  const words = tokens.map(stripMarks)
+  const named = tokens.map((t) => !isAscii(t))
+  if (!isAscii(q)) {
+    const conceptWords = new Set(concept ? letterWords(normalizeText(concept)) : [])
+    const stray = [...q].some((c) => !isAscii(c) && !isLetter(c))
+    if (stray || !words.every((w, i) => !named[i] || conceptWords.has(w))) return ASCII_REASON
+  }
+  // \p{L}, like Python's isalpha: an excused "Ñ" is a letter in both.
+  if (!/\p{L}/u.test(q)) return 'no tiene letras'
   const hits = [...new Set(words)].filter((w) => SPANISH_STOPWORDS.has(w)).sort()
-  if (!hits.length || (concept && isExcusedByConcept(words, concept))) return null
-  return `contiene palabras del espanol: ${hits.join(', ')}`
+  if ((!hits.length && !named.some(Boolean)) || (concept && isExcusedByConcept(words, named, concept))) return null
+  return hits.length ? `contiene palabras del espanol: ${hits.join(', ')}` : ASCII_REASON
 }
 
 // Whole words only: "solo siento" does not contain "lo siento". Runs on normalized text, so ASCII is enough.

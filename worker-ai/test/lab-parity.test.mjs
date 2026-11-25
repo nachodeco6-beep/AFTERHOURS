@@ -57,8 +57,17 @@ const SKATERS = 'Marca de remeras y buzos de Mar del Plata hecha por skaters. Se
 const BODEGA = 'Bodega boutique en el Valle de Uco. Vinos de alta gama, producción chica, visitas solo con reserva.'
 const FESTIVAL = 'Festival de música electrónica experimental en una fábrica abandonada de Rosario. Tres días, público artístico.'
 const AMBOS = 'Viajes de Mar del Plata al Valle de Uco'
+const CORDOBA = 'Marca de ropa de skate de Córdoba: remeras, buzos y gorras. Serigrafía artesanal, ediciones limitadas, gráfica de fotocopia y collage.'
 // [query, concept]. The ones that have to pass are pinned below, so both validators can't agree by accepting everything.
 const WITH_CONCEPT = [
+  // W6 step 0 (the "Córdoba" bug): a word with an accent that the concept already has.
+  ['Córdoba skate culture', CORDOBA],
+  ['Córdoba skate park urban', CORDOBA],
+  ['Córdoba skate', 'Skate de Cordoba'],
+  ['córdoba skate', 'SKATE DE CÓRDOBA'],
+  ['Córdoba skate', CORDOBA],
+  ['Bodegón de Ñandú bar', 'Bodegón de Ñandú'], // invalid until W6 step 0
+  // W2f.
   ['Mar del Plata beach skate', SKATERS],
   ['Mar del Plata pier skate', SKATERS],
   ['urban skate spot mar del plata', SKATERS],
@@ -85,11 +94,21 @@ const WITH_CONCEPT = [
   ['Mar del Plata Valle de Uco', AMBOS],
   ['Mar del Plata beach', 'Bar de Mar y del Plata'],
   ['urban mar del plata', 'Bar de Tandil'],
-  ['Bodegón de Ñandú bar', 'Bodegón de Ñandú'],
   ['Mar del Plata beach skate', ''],
   ['Mar del Plata beach skate', null],
+  ['Córdoba skate culture', SKATERS],
+  ['Córdoba', CORDOBA],
+  ['CÓRDOBA', CORDOBA],
+  ['Ñ', 'Ñ'],
+  ['Córdoba de noche', CORDOBA],
+  ['Bodegón de Ñandú', 'Bodegón de Ñandú'],
+  ['Córdoba’s skate', CORDOBA],
+  ['Córdoba skate ¡', CORDOBA],
+  ['Córdoba skate', 'Cordobanos skate'],
+  ['Córdoba skate', ''],
+  ['Córdoba skate', null],
 ]
-const PASSING = 14
+const PASSING = 20
 
 test('the Worker and Python render the same prompt', { skip }, () => {
   const { prompt } = runLab([])
