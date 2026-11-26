@@ -56,10 +56,10 @@ def con_bits(n):
 class Grilla(unittest.TestCase):
     def test_a_grid_that_is_not_1024_is_an_error(self):
         with self.assertRaisesRegex(ValueError, "la grilla mide 1000x1000, se esperaba 1024x1024"):
-            procesar.procesar_grilla(png(grilla(lado=1000)), "simple")
+            procesar.procesar_grilla(png(grilla(lado=1000)), "simple", "clean")
 
     def test_quadrant_order_and_empty_quadrants(self):
-        salida = procesar.procesar_grilla(png(grilla((3, 180, 200, 330, 320))), "simple")
+        salida = procesar.procesar_grilla(png(grilla((3, 180, 200, 330, 320))), "simple", "clean")
         ops = salida["opciones"]
         self.assertEqual([o["q"] for o in ops], [1, 2, 3, 4])
         self.assertEqual([o["sin_simbolo"] for o in ops], [True, True, False, True])
@@ -75,7 +75,7 @@ class Grilla(unittest.TestCase):
 
     def test_four_symbols_and_the_crop_has_the_margin(self):
         salida = procesar.procesar_grilla(png(grilla((1, 150, 150, 350, 350), (2, 180, 200, 330, 320),
-                                                     (3, 100, 200, 400, 330), (4, 200, 100, 330, 400))), "simple")
+                                                     (3, 100, 200, 400, 330), (4, 200, 100, 330, 400))), "simple", "clean")
         self.assertFalse(salida["mal_formada"])
         ops = salida["opciones"]
         self.assertEqual([o["vector"]["caso"] for o in ops], ["cuadrado", "cuadrado", "ancho", "alto"])
@@ -86,17 +86,17 @@ class Grilla(unittest.TestCase):
     def test_specks_under_16_px_stay_out_of_the_box(self):
         rgb = grilla((1, 150, 150, 350, 350))
         rgb[60:63, 60:65] = 0  # 15 px: mota
-        o = procesar.procesar_grilla(png(rgb), "simple")["opciones"][0]
+        o = procesar.procesar_grilla(png(rgb), "simple", "clean")["opciones"][0]
         self.assertEqual(o["raster"]["motas"], 1)
         self.assertEqual(o["raster"]["bbox"], [150, 150, 350, 350])
         rgb[60:64, 60:64] = 0  # 16 px: ya no es mota
-        o = procesar.procesar_grilla(png(rgb), "simple")["opciones"][0]
+        o = procesar.procesar_grilla(png(rgb), "simple", "clean")["opciones"][0]
         self.assertEqual(o["raster"]["motas"], 0)
         self.assertEqual(o["raster"]["bbox"], [60, 60, 350, 350])
 
     def test_png_and_jpeg_of_the_same_grid_are_both_accepted(self):
         rgb = grilla((1, 150, 150, 350, 350), (2, 100, 200, 400, 330))
-        a, b = procesar.procesar_grilla(png(rgb), "simple"), procesar.procesar_grilla(jpeg(rgb), "simple")
+        a, b = procesar.procesar_grilla(png(rgb), "simple", "clean"), procesar.procesar_grilla(jpeg(rgb), "simple", "clean")
         for x, y in zip(a["opciones"], b["opciones"]):
             self.assertEqual((x["sin_simbolo"], x["descarte"]), (y["sin_simbolo"], y["descarte"]))
             if not x["sin_simbolo"]:
@@ -121,7 +121,7 @@ class Proporcion(unittest.TestCase):
         self.assertEqual((rect(100, 201)["caso"], rect(100, 201)["rechazo_2a1"]), ("alto", True))
 
     def test_a_2_to_1_symbol_is_rejected_end_to_end(self):
-        o = procesar.procesar_grilla(png(grilla((1, 100, 200, 400, 300))), "simple")["opciones"][0]
+        o = procesar.procesar_grilla(png(grilla((1, 100, 200, 400, 300))), "simple", "clean")["opciones"][0]
         self.assertTrue(o["vector"]["rechazo_2a1"])
         self.assertEqual(o["descarte"], "rechazo_2a1")
 
@@ -129,7 +129,7 @@ class Proporcion(unittest.TestCase):
 class Bordes(unittest.TestCase):
     def test_touching_the_inner_cut_is_discarded(self):
         # q1: el borde derecho (x = 511) y el de abajo dan al corte de la grilla
-        salida = procesar.procesar_grilla(png(grilla((1, 300, 150, C, 350), (2, 150, 150, 350, 350))), "simple")
+        salida = procesar.procesar_grilla(png(grilla((1, 300, 150, C, 350), (2, 150, 150, 350, 350))), "simple", "clean")
         o = salida["opciones"][0]
         self.assertTrue(o["raster"]["toca_corte"])
         self.assertFalse(o["raster"]["toca_borde_ext"])
@@ -137,14 +137,14 @@ class Bordes(unittest.TestCase):
         self.assertTrue(salida["mal_formada"])
 
     def test_touching_the_outer_border_is_discarded(self):
-        o = procesar.procesar_grilla(png(grilla((1, 0, 150, 200, 350))), "simple")["opciones"][0]
+        o = procesar.procesar_grilla(png(grilla((1, 0, 150, 200, 350))), "simple", "clean")["opciones"][0]
         self.assertTrue(o["raster"]["toca_borde_ext"])
         self.assertFalse(o["raster"]["toca_corte"])
         self.assertEqual(o["descarte"], "toca_borde_ext")
 
     def test_a_symbol_away_from_the_band_is_kept(self):
         # a 6 px del borde: fuera de la banda (CORTE_BANDA = 6)
-        o = procesar.procesar_grilla(png(grilla((1, 300, 150, C - 6, 350))), "simple")["opciones"][0]
+        o = procesar.procesar_grilla(png(grilla((1, 300, 150, C - 6, 350))), "simple", "clean")["opciones"][0]
         self.assertEqual((o["raster"]["corte_px"], o["raster"]["toca_corte"]), (0, False))
         self.assertIsNone(o["descarte"])
 
@@ -184,10 +184,48 @@ class Descarte(unittest.TestCase):
 
     def test_two_identical_symbols_in_a_real_grid(self):
         ops = procesar.procesar_grilla(png(grilla((1, 150, 150, 350, 350), (2, 150, 150, 350, 350),
-                                                  (3, 110, 180, 390, 340))), "simple")["opciones"]  # 280x160: 1,75
+                                                  (3, 110, 180, 390, 340))), "simple", "clean")["opciones"]  # 280x160: 1,75
         self.assertEqual(ops[0]["dhash"], ops[1]["dhash"])
         self.assertEqual([(o["descarte"], o["repetida_de"]) for o in ops],
                          [(None, None), ("repetida", 1), (None, None), ("sin_simbolo", None)])
+
+
+class Textura(unittest.TestCase):
+    """W6 paso 4b-1: el `texture` del logo llega a cada opcion como `textura` (lo que el paso 7 le pasa a normalizar)."""
+
+    DATOS = png(grilla((1, 150, 150, 350, 350), (2, 180, 200, 330, 320), (4, 160, 190, 340, 330)))
+
+    def test_every_option_carries_the_texture_of_the_logo(self):
+        for texture in ("clean", "rough"):
+            for detail in ("simple", "detailed"):
+                with self.subTest(texture=texture, detail=detail):
+                    ops = procesar.procesar_grilla(self.DATOS, detail, texture)["opciones"]
+                    self.assertEqual([o["textura"] for o in ops], [texture] * 4)
+
+    def test_the_texture_changes_nothing_else_in_this_step(self):
+        # Que rough no se simplifique es el paso 4b-2: aca solo se lleva el dato.
+        clean = procesar.procesar_grilla(self.DATOS, "simple", "clean")
+        rough = procesar.procesar_grilla(self.DATOS, "simple", "rough")
+        self.assertEqual(clean["mal_formada"], rough["mal_formada"])
+        for a, b in zip(clean["opciones"], rough["opciones"]):
+            self.assertEqual(set(a), set(b))
+            for clave in ("q", "svg", "svg_entrega", "dhash", "descarte", "repetida_de", "sin_simbolo", "vector", "raster"):
+                self.assertEqual(a[clave], b[clave], clave)
+
+    def test_the_texture_of_an_option_is_what_normalizar_writes(self):
+        from afterhours_logo import editable
+        o = next(o for o in procesar.procesar_grilla(self.DATOS, "simple", "rough")["opciones"] if o["descarte"] is None)
+        svg = editable.normalizar(o["svg_entrega"], caso=o["vector"]["caso"], dhash=o["dhash"], textura=o["textura"])
+        self.assertIn('data-ah-textura="rough"', svg)
+        self.assertEqual(editable.svg_editable(svg), [])
+
+    def test_texture_is_validated(self):
+        for malo in ("smooth", "Rough", "", None):
+            with self.subTest(texture=malo):
+                with self.assertRaisesRegex(ValueError, f"texture desconocida: {malo!r}"):
+                    procesar.procesar_grilla(self.DATOS, "simple", malo)
+        with self.assertRaises(TypeError):
+            procesar.procesar_grilla(self.DATOS, "simple")
 
 
 if __name__ == "__main__":

@@ -449,17 +449,22 @@ def descartar_repetidas(opciones, umbral=UMBRAL_REPETIDA):
     return salida
 
 
-def procesar_grilla(datos, detail):
-    """Bytes de una grilla (PNG o JPEG, 1024x1024) y el `detail` del logo -> {"mal_formada", "opciones": 4, con su
-    descarte}.
+def procesar_grilla(datos, detail, texture):
+    """Bytes de una grilla (PNG o JPEG, 1024x1024), y el `detail` y el `texture` del logo -> {"mal_formada",
+    "opciones": 4, con su descarte}.
 
-    `mal_formada`: algun cuadrante vacio o que toca el corte (como en L0)."""
+    `mal_formada`: algun cuadrante vacio o que toca el corte (como en L0). Cada opcion lleva `textura` = el `texture`
+    del logo (D28.11): es la que el paso 7 le pasa a editable.normalizar (data-ah-textura). L0 va con "clean"."""
+    from .editable import TEXTURAS  # editable importa este modulo: aca, no arriba
+
     if detail not in DETAILS:
         raise ValueError(f"detail desconocido: {detail!r} (se esperaba uno de {DETAILS})")
+    if texture not in TEXTURAS:
+        raise ValueError(f"texture desconocida: {texture!r} (se esperaba una de {TEXTURAS})")
     with Image.open(io.BytesIO(datos)) as imagen:
         partes = cuadrantes(imagen)
     opciones = [procesar_cuadrante(rgb, q) for q, rgb in enumerate(partes, start=1)]
     if detail == "simple":
         simplificar_opciones(opciones)
     mal = any(o["raster"]["vacio"] or o["raster"]["toca_corte"] for o in opciones)
-    return {"mal_formada": mal, "opciones": descartar_repetidas(opciones)}
+    return {"mal_formada": mal, "opciones": [{**o, "textura": texture} for o in descartar_repetidas(opciones)]}

@@ -173,7 +173,7 @@ class Escalar(unittest.TestCase):
 
 class EnLaGrilla(unittest.TestCase):
     def test_simple_delivers_the_simplified_svg_and_keeps_the_l0_trace(self):
-        o = procesar.procesar_grilla(png(grilla_con_anillos(1)), "simple")["opciones"][0]
+        o = procesar.procesar_grilla(png(grilla_con_anillos(1)), "simple", "clean")["opciones"][0]
         self.assertIsNone(o["descarte"])
         self.assertEqual(o["vector"]["nodos"], o["simplificacion"]["nodos_antes"])
         self.assertGreater(o["vector"]["nodos"], 300)
@@ -182,7 +182,7 @@ class EnLaGrilla(unittest.TestCase):
         self.assertIs(o["svg_entrega"], o["simplificacion"]["svg"])
 
     def test_detailed_is_not_simplified(self):
-        o = procesar.procesar_grilla(png(grilla_con_anillos(1)), "detailed")["opciones"][0]
+        o = procesar.procesar_grilla(png(grilla_con_anillos(1)), "detailed", "clean")["opciones"][0]
         self.assertIsNone(o["simplificacion"])
         self.assertIs(o["svg_entrega"], o["svg"])
         self.assertGreater(nodos_propios(o["svg_entrega"]), 300)
@@ -190,7 +190,7 @@ class EnLaGrilla(unittest.TestCase):
 
     def test_one_that_does_not_reach_is_discarded_and_is_not_a_reference(self):
         with mock.patch.object(simplificar, "LOGO_TOPE_NODOS", 1):
-            ops = procesar.procesar_grilla(png(grilla_con_anillos(1, 2)), "simple")["opciones"]
+            ops = procesar.procesar_grilla(png(grilla_con_anillos(1, 2)), "simple", "clean")["opciones"]
         self.assertEqual(ops[0]["dhash"], ops[1]["dhash"])
         self.assertEqual([(o["descarte"], o["repetida_de"]) for o in ops[:2]],
                          [("sobre_tope_nodos", None), ("sobre_tope_nodos", None)])
@@ -198,7 +198,7 @@ class EnLaGrilla(unittest.TestCase):
 
     def test_with_detailed_a_tope_of_1_discards_nothing(self):
         with mock.patch.object(simplificar, "LOGO_TOPE_NODOS", 1):
-            ops = procesar.procesar_grilla(png(grilla_con_anillos(1, 2)), "detailed")["opciones"]
+            ops = procesar.procesar_grilla(png(grilla_con_anillos(1, 2)), "detailed", "clean")["opciones"]
         self.assertEqual([(o["descarte"], o["repetida_de"]) for o in ops[:2]], [(None, None), ("repetida", 1)])
 
     def test_rechazo_2a1_comes_before_sobre_tope_nodos(self):
@@ -216,7 +216,7 @@ class EnLaGrilla(unittest.TestCase):
         rgb[150:350, C:C + 200] = 0           # q2: llega al borde izquierdo del cuadrante, que da al corte
         rgb[C + 150:C + 350, 0:200] = 0       # q3: llega al borde izquierdo de la grilla (exterior)
         with mock.patch.object(simplificar, "simplificar", wraps=simplificar.simplificar) as espia:
-            ops = procesar.procesar_grilla(png(rgb), "simple")["opciones"]
+            ops = procesar.procesar_grilla(png(rgb), "simple", "clean")["opciones"]
         self.assertEqual([o["descarte"] for o in ops], ["rechazo_2a1", "toca_corte", "toca_borde_ext", None])
         self.assertEqual(espia.call_count, 1)
         self.assertIs(espia.call_args.args[1], ops[3]["svg"])
@@ -227,7 +227,7 @@ class EnLaGrilla(unittest.TestCase):
 
     def test_detail_is_validated(self):
         with self.assertRaisesRegex(ValueError, "detail desconocido: 'otro'"):
-            procesar.procesar_grilla(png(grilla_con_anillos(1)), "otro")
+            procesar.procesar_grilla(png(grilla_con_anillos(1)), "otro", "clean")
         with self.assertRaises(TypeError):
             procesar.procesar_grilla(png(grilla_con_anillos(1)))
 
