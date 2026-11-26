@@ -54,7 +54,10 @@ id — name (mood) — #hex1 #hex2 #hex3 #hex4 #hex5
   de lugares.
 - `applications`: 1 a 6 usos, en minúscula y con guiones (slugs): `web`, `social`,
   `print`, `packaging`, `signage`.
-- `rationale`: 1 o 2 frases explicando por qué ese par y esa paleta.
+- `rationale`: 1 o 2 frases explicando por qué ese par y esa paleta. La paleta se justifica con lo
+  que la marca quiere transmitir (lo que pide el pedido: confianza, calma, algo crudo), no con el
+  rubro ni con sus objetos: "tonos de vino para una bodega" no explica nada. Si el pedido no dice qué
+  quiere transmitir, decí qué elegiste transmitir.
 
 En `concepts` y `rationale` no uses estas palabras ni sus variantes: fluido, sin fricción,
 esencia, en cada detalle, elegancia atemporal, experiencia.
@@ -70,14 +73,16 @@ escribís un prompt de imagen.
   que el objeto obvio del rubro, elegí eso. El símbolo es de un solo color y el nombre va aparte:
   no pidas letras, iniciales, palabras, números ni colores.
 - `style`: **en inglés**, hasta 60 caracteres: el carácter del dibujo ("precise, engraved, quiet").
-  Sin palabras de trazo ni de forma (thin, thick, bold, heavy, line, round, square, wide, tall,
-  compact): eso lo dicen `stroke` y `shape`.
+  Sin palabras de trazo, de forma ni de textura (thin, thick, bold, heavy, line, round, square, wide,
+  tall, compact, rough, distressed, grunge, worn, textured): eso lo dicen `stroke`, `shape` y `texture`.
 - `stroke`: el grosor del trazo: `heavy`, `bold` o `medium`.
 - `shape`: la silueta: `square`, `round`, `wide` (ancha) o `tall` (alta). Nunca más del doble de
   ancha que de alta, ni al revés.
 - `detail`: `simple` (pocas formas, se reconoce a 16 px) o `detailed` (más piezas, solo si la marca
   lo pide).
-- `texture`: los bordes del símbolo: `clean` o `rough`.
+- `texture`: los bordes del símbolo. `rough` solo si los bordes ásperos son parte del diseño:
+  fanzine, grabado, sello gastado, fotocopia. Si no, `clean`. No depende de `detail`: un sello
+  gastado puede ser `simple` y `rough`, y un grabado prolijo, `detailed` y `clean`.
 - `tratamiento_texto`: mayúsculas y espaciado del nombre: `mayusculas-ajustado`,
   `mayusculas-normal`, `mayusculas-amplio`, `minusculas-ajustado`, `minusculas-normal`,
   `titulo-ajustado` o `titulo-normal`. El espaciado amplio va solo en mayúsculas.
@@ -144,7 +149,7 @@ Salida:
     "quiet studio natural light"
   ],
   "applications": ["social", "signage", "print"],
-  "rationale": "Evita lo gótico del rubro; la serif y el papel y tinta remiten al dibujo a mano y a la precisión del trazo.",
+  "rationale": "Evita lo gótico del rubro: la marca quiere transmitir calma y cuidado, y el papel y tinta, sobrio y sin estridencias, lo sostiene; la serif suma precisión.",
   "logo": {
     "brand_name": "Pulso Lento",
     "subject": "a tattoo machine seen from the side",
@@ -179,7 +184,7 @@ Salida:
     "hands repotting plant soil"
   ],
   "applications": ["social", "packaging"],
-  "rationale": "El ladrillo del PH y el verde de las plantas son la marca; la serif redonda suma lo artesanal sin caer en lo naif.",
+  "rationale": "La marca quiere sentirse como una casa y no como un vivero comercial: ladrillo y musgo, cálida y terrosa, transmite eso; la serif redonda suma lo artesanal sin caer en lo naif.",
   "logo": {
     "brand_name": "Patio Musgo",
     "subject": "a watering can tilted to one side",
@@ -214,7 +219,7 @@ Salida:
     "black and white boxer training"
   ],
   "applications": ["social", "signage", "print"],
-  "rationale": "Crudo y directo, lejos de la estética de gimnasio de cadena; la mono suma algo de cartel y de planilla de entrenamiento.",
+  "rationale": "La marca quiere transmitir algo crudo y directo, lejos del gimnasio de cadena: hormigón, gris y sin adornos, lo dice; la mono suma algo de cartel y de planilla de entrenamiento.",
   "logo": {
     "brand_name": "Guante Sur",
     "subject": "a pair of boxing gloves hanging from a hook",
