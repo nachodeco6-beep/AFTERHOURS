@@ -16,14 +16,15 @@ Descarte (plan de W6, seccion 4, y Santino, 25/11), en orden q1..q4, el primer m
     toca_corte      el simbolo llega al corte interior de la grilla: probablemente esta cortado
     toca_borde_ext  el simbolo llega al borde exterior: probablemente esta cortado
     rechazo_2a1     la proporcion del vector pasa de 2:1
-    sobre_tope_nodos  en `simple`, ni la simplificacion del paso 4 (simplificar.py) baja a LOGO_TOPE_NODOS con la IoU
-                    fijada (Santino, 25/11: descarte explicito, provisional hasta que se decida con Nacho)
+    sobre_tope_nodos  en `simple`: clean, ni la simplificacion (simplificar.py) llega a 300 nodos ni al margen de 330
+                    con la IoU fijada; rough (no se simplifica), pasa de 1.000 nodos (D28.9, Nacho, 25/11)
     repetida        a <= 5 bits de dHash de una opcion ya entregable (las descartadas no sirven de referencia)
 Las demas banderas de raster (gris, negro, fondo, color) se informan y no descartan.
 
 `svg` y `vector` son el trazo de vtracer con VTRACER_ARGS (la paridad con L0). Lo que se entrega es `svg_entrega`: en
-`simple`, el SVG simplificado (el mismo si ya estaba dentro del tope); en `detailed`, el trazo sin tocar (su tope se
-mide en L1). En `simple` solo se simplifican las opciones que no se descartaron antes por sin_simbolo, toca_corte,
+`simple` + `clean`, el SVG simplificado (el mismo si ya estaba dentro del tope o lo eligio el margen); en `simple` +
+`rough`, el trazo sin tocar si tiene <= 1.000 nodos; en `detailed` (cualquier textura), el trazo sin tocar (su tope se
+mide en L1). En `simple` el tope solo se aplica a las opciones que no se descartaron antes por sin_simbolo, toca_corte,
 toca_borde_ext o rechazo_2a1: esas quedan con `simplificacion` y `svg_entrega` en None (no se entregan).
 """
 
@@ -404,12 +405,16 @@ def procesar_cuadrante(rgb, q):
     return opcion
 
 
-def simplificar_opciones(opciones):
-    """Paso 4, en `simple`: simplifica (en el lugar) solo las opciones sin un motivo de descarte previo; las otras no
-    se entregan y quedan sin simplificacion ni svg_entrega."""
+def simplificar_opciones(opciones, texture):
+    """Pasos 4 y 4b-2, en `simple`: aplica el tope de nodos (en el lugar) solo a las opciones sin un motivo de descarte
+    previo; las otras no se entregan y quedan sin simplificacion ni svg_entrega. `clean`: simplificar (objetivo 300,
+    margen 330, IoU a 128 px). `rough`: sin_simplificar (no se vuelve a trazar; tope 1.000)."""
     for opcion in opciones:
         if motivo_descarte(opcion) is None:
-            simple = S.simplificar(opcion["recorte"], opcion["svg"])
+            if texture == "rough":
+                simple = S.sin_simplificar(opcion["svg"])
+            else:
+                simple = S.simplificar(opcion["recorte"], opcion["svg"])
             opcion.update(simplificacion=simple, svg_entrega=simple["svg"])
         else:
             opcion["svg_entrega"] = None
@@ -465,6 +470,6 @@ def procesar_grilla(datos, detail, texture):
         partes = cuadrantes(imagen)
     opciones = [procesar_cuadrante(rgb, q) for q, rgb in enumerate(partes, start=1)]
     if detail == "simple":
-        simplificar_opciones(opciones)
+        simplificar_opciones(opciones, texture)
     mal = any(o["raster"]["vacio"] or o["raster"]["toca_corte"] for o in opciones)
     return {"mal_formada": mal, "opciones": [{**o, "textura": texture} for o in descartar_repetidas(opciones)]}
