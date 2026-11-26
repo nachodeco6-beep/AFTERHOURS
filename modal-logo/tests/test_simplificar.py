@@ -396,6 +396,17 @@ class EnLaGrilla(unittest.TestCase):
         o = procesar.descartar_repetidas([{**base, "vector": {"bbox_vector": [0, 0, 9, 9], "rechazo_2a1": False}}])
         self.assertEqual(o[0]["descarte"], "sobre_tope_nodos")
 
+    def test_a_discarded_one_does_not_make_a_later_twin_a_repeat(self):
+        # el caso que en el paso 4 cubria c05 de L0 (q1 sobre el tope, q3 entregable a <= 5 bits): con el margen del
+        # 4b-2, c05 q1 llega y L0 ya no tiene este orden, asi que se fija aca
+        base = {"sin_simbolo": False, "dhash": "0" * 16, "raster": {"toca_corte": False, "toca_borde_ext": False},
+                "vector": {"bbox_vector": [0, 0, 9, 9], "rechazo_2a1": False}}
+        ops = procesar.descartar_repetidas([{**base, "q": 1, "simplificacion": {"llega": False}},
+                                            {**base, "q": 2, "simplificacion": {"llega": True}},
+                                            {**base, "q": 3, "simplificacion": {"llega": True}}])
+        self.assertEqual([(o["descarte"], o["repetida_de"]) for o in ops],
+                         [("sobre_tope_nodos", None), (None, None), ("repetida", 2)])
+
     def test_options_discarded_before_are_not_simplified(self):
         rgb = grilla_con_anillos(4)
         rgb[100:200, 50:350] = 0              # q1: 300x100, 3:1 -> rechazo_2a1
