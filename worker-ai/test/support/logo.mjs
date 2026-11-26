@@ -6,6 +6,7 @@ export const LOGO = Object.freeze({
   stroke: 'bold',
   shape: 'tall',
   detail: 'simple',
+  texture: 'clean',
   tratamiento_texto: 'mayusculas-ajustado',
   texto_sello: 'ABIERTO DE NOCHE',
   tagline: 'Ruido de calle, luz de sodio.',

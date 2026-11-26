@@ -71,6 +71,8 @@ export type LogoStroke = 'heavy' | 'bold' | 'medium'
 export type LogoShape = 'square' | 'round' | 'wide' | 'tall'
 /** simple goes to the light image model; detailed to the one chosen in L1 (both schnell until then) */
 export type LogoDetail = 'simple' | 'detailed'
+/** rough: rough edges are the design (fanzine, engraving, worn stamp, photocopy); independent of detail (D28.11) */
+export type LogoTexture = 'clean' | 'rough'
 /** Case and spacing of the name (P8). Wide spacing only in uppercase */
 export type TratamientoTexto =
   | 'mayusculas-ajustado'
@@ -92,6 +94,7 @@ export interface Logo {
   stroke: LogoStroke
   shape: LogoShape
   detail: LogoDetail
+  texture: LogoTexture
   tratamiento_texto: TratamientoTexto
   /** In Spanish: the text around the symbol in the round version. Up to 24 characters (PROVISIONAL) */
   texto_sello: string

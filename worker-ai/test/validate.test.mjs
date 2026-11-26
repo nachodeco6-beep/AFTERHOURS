@@ -134,6 +134,11 @@ test('the good logo passes and every text of the logo is checked', () => {
 test('the schema closes the values of the logo', () => {
   assertInvalid(withLogo({ stroke: 'thin' }), /^schema: #\/logo\/stroke/)
   assertInvalid(withLogo({ shape: 'oval' }), /^schema: #\/logo\/shape/)
+  assertInvalid(withLogo({ texture: 'smooth' }), /^schema: #\/logo\/texture/)
+  assert.deepEqual(check(withLogo({ texture: 'rough' })), { valid: true, errors: [] })
+  const { texture, ...noTexture } = LOGO
+  assert.equal(texture, 'clean')
+  assertInvalid(good({ logo: noTexture }), /^schema: #\/logo/)
   assertInvalid(withLogo({ tratamiento_texto: 'minusculas-amplio' }), /^schema: #\/logo\/tratamiento_texto/)
   assertInvalid(withLogo({ tagline: 'x'.repeat(41) }), /^schema: #\/logo\/tagline/)
   assertInvalid(withLogo({ color: '#FF0000' }), /^schema: #\/logo/)

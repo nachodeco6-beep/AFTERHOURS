@@ -148,6 +148,7 @@
             "stroke",
             "shape",
             "detail",
+            "texture",
             "tratamiento_texto",
             "texto_sello",
             "tagline"
@@ -191,11 +192,19 @@
               ]
             },
             "detail": {
-              "description": "simple: pocas formas. detailed: más piezas o textura.",
+              "description": "simple: pocas formas. detailed: más piezas.",
               "type": "string",
               "enum": [
                 "simple",
                 "detailed"
+              ]
+            },
+            "texture": {
+              "description": "Bordes: rough solo si los bordes ásperos son el diseño (fanzine, grabado, sello gastado, fotocopia); si no, clean.",
+              "type": "string",
+              "enum": [
+                "clean",
+                "rough"
               ]
             },
             "tratamiento_texto": {

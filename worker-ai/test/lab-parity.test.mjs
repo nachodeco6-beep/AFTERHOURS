@@ -160,6 +160,7 @@ test('the Worker and Python agree on every fixture and edge case', { skip }, () 
     'bad_logo_minusculas_amplio.json',
     'bad_logo_shape_oval.json',
     'bad_logo_sin_detail.json',
+    'bad_logo_sin_texture.json',
     'bad_logo_stroke_thin.json',
     'bad_logo_style_largo.json',
     'bad_logo_subject_color.json',
@@ -168,6 +169,7 @@ test('the Worker and Python agree on every fixture and edge case', { skip }, () 
     'bad_logo_tagline_larga.json',
     'bad_logo_tagline_vacia.json',
     'bad_logo_texto_sello_largo.json',
+    'bad_logo_texture_suave.json',
     'bad_mood.json',
     'bad_mood_palette.json',
     'bad_pair_id.json',
@@ -176,6 +178,7 @@ test('the Worker and Python agree on every fixture and edge case', { skip }, () 
     'fuera_de_tema.json',
     'missing_palette.json',
     'ok.json',
+    'ok_logo_rough.json',
   ])
   const cases = [
     ...files.map((f) => [f, JSON.parse(readFileSync(join(FIXTURES, f), 'utf8'))]),
@@ -201,6 +204,7 @@ test('the Worker and Python agree on every fixture and edge case', { skip }, () 
     'fuera_de_tema.json',
     'logo: palabras que contienen una prohibida',
     'ok.json',
+    'ok_logo_rough.json',
     'otro par y paleta válidos',
     'palabra que contiene una frase',
     'query inglesa con palabras ambiguas',

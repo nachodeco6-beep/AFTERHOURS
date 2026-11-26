@@ -77,6 +77,7 @@ escribís un prompt de imagen.
   ancha que de alta, ni al revés.
 - `detail`: `simple` (pocas formas, se reconoce a 16 px) o `detailed` (más piezas, solo si la marca
   lo pide).
+- `texture`: los bordes del símbolo: `clean` o `rough`.
 - `tratamiento_texto`: mayúsculas y espaciado del nombre: `mayusculas-ajustado`,
   `mayusculas-normal`, `mayusculas-amplio`, `minusculas-ajustado`, `minusculas-normal`,
   `titulo-ajustado` o `titulo-normal`. El espaciado amplio va solo en mayúsculas.
@@ -90,7 +91,7 @@ digits, color, colors, colour, colours, colorful, colourful, red, orange, yellow
 purple, violet, pink, brown, black, white, gray, grey, gold, golden, silver, beige, teal, cyan,
 magenta, turquoise, navy, maroon.
 
-Elegí `stroke`, `shape`, `detail` y `tratamiento_texto` por la marca, no por los ejemplos.
+Elegí `stroke`, `shape`, `detail`, `texture` y `tratamiento_texto` por la marca, no por los ejemplos.
 
 ## Schema de salida
 
@@ -110,6 +111,7 @@ Elegí `stroke`, `shape`, `detail` y `tratamiento_texto` por la marca, no por lo
     "stroke": "heavy | bold | medium",
     "shape": "square | round | wide | tall",
     "detail": "simple | detailed",
+    "texture": "clean | rough",
     "tratamiento_texto": "<uno de los 7>",
     "texto_sello": "<texto del sello>",
     "tagline": "<frase corta>"
@@ -150,6 +152,7 @@ Salida:
     "stroke": "medium",
     "shape": "wide",
     "detail": "detailed",
+    "texture": "clean",
     "tratamiento_texto": "minusculas-normal",
     "texto_sello": "ESTUDIO DE TATUAJE",
     "tagline": "Tatuajes con calma, solo con turno."
@@ -184,6 +187,7 @@ Salida:
     "stroke": "bold",
     "shape": "round",
     "detail": "simple",
+    "texture": "clean",
     "tratamiento_texto": "titulo-normal",
     "texto_sello": "VIVERO DE INTERIOR",
     "tagline": "Plantas de interior, criadas en un PH."
@@ -218,6 +222,7 @@ Salida:
     "stroke": "heavy",
     "shape": "tall",
     "detail": "simple",
+    "texture": "rough",
     "tratamiento_texto": "mayusculas-amplio",
     "texto_sello": "GIMNASIO DE BOXEO",
     "tagline": "Box de barrio, sin espejos."
