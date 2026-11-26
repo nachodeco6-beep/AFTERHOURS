@@ -1,6 +1,6 @@
 /**
  * Builds the image prompt for the logo symbol from the `logo` object (W6, D28.2). The code writes the prompt, never the
- * text model. What matters goes first: the prefix (stroke, shape and detail) must fit in CLIP's 77 tokens, and the
+ * text model. What matters goes first: the prefix (stroke, shape, detail and texture) must fit in CLIP's 77 tokens, and the
  * subject and style go to the tail, which only T5 reads (in the detailed example of the v5 prompt, CLIP cut the detail
  * phrase when it was in the tail). Phrases live in shared/ai/logo_prompt.json; their CLIP token counts are measured
  * with schnell's tokenizer in shared/ai/logo_prompt_clip.json (afterhours-ai/scripts/w6_clip_tokens.py builds the
@@ -9,7 +9,7 @@
 import CONFIG from '../../shared/ai/logo_prompt.json' with { type: 'json' }
 import type { Logo } from '../../shared/types.ts'
 
-export type LogoPromptInput = Pick<Logo, 'subject' | 'style' | 'stroke' | 'shape' | 'detail'>
+export type LogoPromptInput = Pick<Logo, 'subject' | 'style' | 'stroke' | 'shape' | 'detail' | 'texture'>
 
 export interface LogoPrompt {
   /** prefijo + ' ' + cola: what goes to the image model. */
@@ -45,6 +45,7 @@ export function buildLogoPrompt(logo: LogoPromptInput): LogoPrompt {
     stroke: phrase(CONFIG.stroke, 'stroke', logo.stroke),
     shape: phrase(CONFIG.shape, 'shape', logo.shape),
     detail: phrase(CONFIG.detail, 'detail', logo.detail),
+    texture: phrase(CONFIG.texture, 'texture', logo.texture),
   })
   const cola = fillTemplate(CONFIG.cola, {
     subject: clean('subject', logo.subject),
