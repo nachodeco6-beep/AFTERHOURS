@@ -76,10 +76,10 @@ export function SelectionTray({ onBuild, onShowBoard }: TrayProps) {
             transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
           >
             {mini ? (
-              <div className="mx-auto flex h-14 max-w-[1800px] items-center justify-between gap-4 px-4 sm:px-6 md:px-10">
-                <p className="label whitespace-nowrap text-bone">
+              <div className="mx-auto flex h-14 max-w-[1800px] items-center justify-between gap-4 px-4 max-sm:gap-2 max-sm:px-3 sm:px-6 md:px-10">
+                <p className="label whitespace-nowrap text-bone max-sm:text-[0.625rem]! max-sm:tracking-[0.08em]!">
                   Tu selección{' '}
-                  <span className="ml-2 tabular-nums text-dim">
+                  <span className="ml-2 tabular-nums text-dim max-sm:ml-1">
                     <span className={ready ? 'text-acid' : 'text-bone'}>{count}</span> / {MAX_SELECTION}
                   </span>
                 </p>
@@ -87,7 +87,7 @@ export function SelectionTray({ onBuild, onShowBoard }: TrayProps) {
                   ref={editButton}
                   type="button"
                   onClick={() => setOpened(true)}
-                  className="label inline-flex h-10 shrink-0 items-center gap-2 border border-line px-3 whitespace-nowrap text-bone hover:border-bone max-sm:text-[0.625rem] max-sm:tracking-[0.08em]"
+                  className="label inline-flex h-10 shrink-0 items-center gap-2 border border-line px-3 whitespace-nowrap text-bone hover:border-bone max-sm:gap-1.5 max-sm:px-2 max-sm:text-[0.625rem]! max-sm:tracking-[0.08em]!"
                 >
                   <Pencil className="size-3.5" aria-hidden="true" /> Editar selección
                 </button>
