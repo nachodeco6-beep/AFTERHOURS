@@ -37,6 +37,18 @@ GLOBAL_PER_DAY = "60"
 # Cuánto dura una reserva si nadie la cierra. Tiene que ser mayor que AI_TIMEOUT_BUDGET_MS.
 QUOTA_HOLD_MS = "35000"
 
+# Logo (W6, paso 8): modelo de Workers AI según `detail` (D9). Los dos apuntan a schnell hasta que cierre L1.
+LOGO_MODELO_SIMPLE = "@cf/black-forest-labs/flux-1-schnell"
+LOGO_MODELO_DETALLADO = "@cf/black-forest-labs/flux-1-schnell"
+# Cuánto espera a Workers AI antes de pasar a Modal (PROVISIONAL; la mediana de L0 fue 1,5 s).
+LOGO_WAI_TIMEOUT_MS = "10000"
+# URL de FluxSchnell.generar (modal-logo/app.py). Se completa con la de `modal serve` o la del deploy:
+# MODAL_GENERAR_URL = "https://..."
+
+# Workers AI (D21): el binding no lleva clave. Ojo: con este binding, `wrangler dev` llama a Workers AI de verdad.
+[ai]
+binding = "AI"
+
 # Los contadores: un solo Durable Object con SQLite (D17).
 [[durable_objects.bindings]]
 name = "LIMITS"
@@ -54,8 +66,11 @@ enabled = true
 #   npx wrangler secret put GEMINI_API_KEY
 #   npx wrangler secret put TURNSTILE_SECRET_KEY
 #   npx wrangler secret put IP_HASH_SECRET
+#   npx wrangler secret put MODAL_KEY      (proxy auth de Modal: van solo en cabeceras, nunca en la URL)
+#   npx wrangler secret put MODAL_SECRET
 # Para probar en tu compu con «npm run dev», van en worker-ai/.dev.vars
 # (ese archivo está ignorado por git):
 #   GEMINI_API_KEY=tu_key
 #   TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA   (clave de prueba oficial: siempre pasa)
 #   IP_HASH_SECRET=cualquier_texto_largo_al_azar
+#   MODAL_KEY=wk-...   MODAL_SECRET=ws-...   (los proxy auth tokens de Modal)

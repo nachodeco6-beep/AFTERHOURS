@@ -1,0 +1,297 @@
+/**
+ * The image of the logo symbol (W6, step 8): the 2x2 grid from FLUX.1 schnell. Workers AI first (binding `AI`, free daily
+ * allocation, no cold start). When Workers AI fails, straight to Modal (`POST /generar` of modal-logo/app.py) with no
+ * retry to Workers AI (D28.6). Only a malformed request of ours stays as our error and does not go to Modal (Santino,
+ * 27/11). The image is not decoded here: the base64 goes on as is (plan_W6.md, section 2).
+ *
+ * Workers AI error codes: the official table (developers.cloudflare.com/workers-ai/platform/errors, 06/11/2026) and what
+ * L0 got for real (8007 NSFW and 5006 bad input, in resultados_errores/l0/generar/). 4006 is not in the table: it is what
+ * the Cloudflare forum reports, with a 429, for the used-up daily allocation. How the binding throws its errors is not
+ * documented: the code is read from `err.code` (a number) or from the first "NNNN:" of the message before the "(uuid)".
+ * That is an ASSUMPTION, checked in step 12b with real calls.
+ *
+ * A timeout of Workers AI does not cancel the inference (the binding takes no signal): it may be billed anyway.
+ */
+import { buildLogoPrompt, type LogoPromptInput } from './logo-prompt.ts'
+
+/** The steps of L0 (schnell). Workers AI does not take a seed: in L0 a `seed` gave 5006. */
+export const WAI_STEPS = 4
+
+export interface LogoImageEnv {
+  AI?: Ai
+  /** Workers AI model for `detail: simple` (D9). Both point to schnell until L1 closes. */
+  LOGO_MODELO_SIMPLE?: string
+  LOGO_MODELO_DETALLADO?: string
+  /** How long Workers AI gets before going to Modal (PROVISIONAL, 10000). */
+  LOGO_WAI_TIMEOUT_MS?: string
+  /** URL of FluxSchnell.generar (modal serve or deploy). Not a secret, but it never reaches the frontend. */
+  MODAL_GENERAR_URL?: string
+  /** Proxy auth of Modal: they go only in the Modal-Key and Modal-Secret headers. */
+  MODAL_KEY?: string
+  MODAL_SECRET?: string
+}
+
+export interface LogoImageSettings {
+  modeloSimple: string
+  modeloDetallado: string
+  waiTimeoutMs: number
+  modalUrl: string
+  modalKey: string
+  modalSecret: string
+}
+
+const nonEmpty = (raw: string | undefined): string | null => (typeof raw === 'string' && raw.trim() ? raw.trim() : null)
+
+function positiveInt(raw: string | undefined): number | null {
+  return typeof raw === 'string' && /^[1-9]\d*$/.test(raw.trim()) ? Number(raw.trim()) : null
+}
+
+/** Only a plain https URL: no query, no fragment and no user or password, so nothing secret can ride in it. */
+function modalUrl(raw: string | undefined): string | null {
+  const text = nonEmpty(raw)
+  if (text === null || text.includes('?') || text.includes('#')) return null
+  let url: URL
+  try {
+    url = new URL(text)
+  } catch {
+    return null
+  }
+  if (url.protocol !== 'https:' || url.username !== '' || url.password !== '') return null
+  return text
+}
+
+/** The settings, or null when one is missing or wrong (the /logo endpoint answers that as its own error). */
+export function logoImageSettings(env: LogoImageEnv): LogoImageSettings | null {
+  const settings = {
+    modeloSimple: nonEmpty(env.LOGO_MODELO_SIMPLE),
+    modeloDetallado: nonEmpty(env.LOGO_MODELO_DETALLADO),
+    waiTimeoutMs: positiveInt(env.LOGO_WAI_TIMEOUT_MS),
+    modalUrl: modalUrl(env.MODAL_GENERAR_URL),
+    modalKey: nonEmpty(env.MODAL_KEY),
+    modalSecret: nonEmpty(env.MODAL_SECRET),
+  }
+  return Object.values(settings).some((value) => value === null) ? null : (settings as LogoImageSettings)
+}
+
+/** Why the image went to Modal. */
+export type MotivoModal = 'nsfw' | 'cupo' | 'capacidad' | 'timeout' | 'wai_config' | 'servidor' | 'sin_imagen'
+
+const A_MODAL: Readonly<Record<number, MotivoModal>> = {
+  8007: 'nsfw',
+  3036: 'cupo', // 429, documented: daily free allocation used up
+  4006: 'cupo', // 429, reported in the forum for the same thing
+  3040: 'capacidad', // 429, capacity temporarily exceeded
+  3007: 'timeout', // 408
+  3008: 'timeout', // 408, aborted
+  3023: 'wai_config', // 403, account blocked
+  5035: 'wai_config', // 403, model needs Workers Paid
+  5016: 'wai_config', // 403, model terms not accepted
+  5018: 'wai_config', // 403, account not allowed for the model
+  3041: 'wai_config', // 403, account not allowed for the model
+  5028: 'wai_config', // 410, model deprecated
+}
+
+/** A malformed request of ours: Modal would not fix it. */
+const PEDIDO_MAL_ARMADO: ReadonlySet<number> = new Set([5004, 5006, 5007, 3003, 3006, 3042])
+
+/** The Workers AI code of a thrown error, or null. */
+export function codigoErrorWai(err: unknown): number | null {
+  if (typeof err === 'object' && err !== null) {
+    const code = (err as { code?: unknown }).code
+    if (typeof code === 'number' && Number.isInteger(code)) return code
+  }
+  const message = err instanceof Error ? err.message : typeof err === 'string' ? err : ''
+  // The "(uuid)" at the end can hold 4 digits followed by nothing like a code; it never counts.
+  const match = /(?:^|\D)(\d{4}):/.exec(message.split('(')[0])
+  return match ? Number(match[1]) : null
+}
+
+export interface ClasificacionWai {
+  codigo: number | null
+  motivo: MotivoModal | 'wai_pedido'
+  aModal: boolean
+}
+
+export function clasificarErrorWai(err: unknown): ClasificacionWai {
+  const codigo = codigoErrorWai(err)
+  if (codigo !== null && PEDIDO_MAL_ARMADO.has(codigo)) return { codigo, motivo: 'wai_pedido', aModal: false }
+  const motivo = (codigo !== null && Object.hasOwn(A_MODAL, codigo) ? A_MODAL[codigo] : null) ?? 'servidor'
+  return { codigo, motivo, aModal: true }
+}
+
+/** One call, for the log. Never the prompt, the URL or a key. */
+export type LlamadaImagen =
+  | { backend: 'workers-ai'; modelo: string; resultado: 'ok' | MotivoModal | 'wai_pedido'; codigo: number | null; ms: number }
+  | {
+      backend: 'modal'
+      resultado: 'ok' | 'error_pedido' | 'http' | 'timeout' | 'red' | 'respuesta'
+      status: number | null
+      codigo: string | null
+      ms: number
+    }
+
+export type ImagenLogoResult =
+  | { kind: 'ok'; backend: 'workers-ai'; imagen: string; modelo: string; llamadas: LlamadaImagen[] }
+  | {
+      kind: 'ok'
+      backend: 'modal'
+      imagen: string
+      motivo: MotivoModal
+      seed: number
+      clip_tokens: number
+      t5_tokens: number
+      llamadas: LlamadaImagen[]
+    }
+  | { kind: 'error_pedido'; backend: 'workers-ai' | 'modal'; codigo: number | string | null; llamadas: LlamadaImagen[] }
+  | { kind: 'no_disponible'; motivo: MotivoModal; llamadas: LlamadaImagen[] }
+
+export interface ImagenLogoDeps {
+  ai: Pick<Ai, 'run'>
+  fetch: typeof fetch
+}
+
+class TimeoutWai extends Error {}
+
+async function conTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const limite = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new TimeoutWai()), ms)
+  })
+  try {
+    return await Promise.race([work, limite])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+const isInt = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value)
+
+/** The body is read inside the timeout too: headers can arrive and the body hang. */
+async function postModal(
+  fetchFn: typeof fetch,
+  settings: LogoImageSettings,
+  prompt: string,
+  signal: AbortSignal,
+): Promise<{ status: number; raw: string }> {
+  const aborted = new Promise<never>((_, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason as Error), { once: true })
+  })
+  const work = (async () => {
+    const res = await fetchFn(settings.modalUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Modal-Key': settings.modalKey, 'Modal-Secret': settings.modalSecret },
+      body: JSON.stringify({ prompt }),
+      signal,
+    })
+    return { status: res.status, raw: await res.text() }
+  })()
+  return Promise.race([work, aborted])
+}
+
+function parseJson(raw: string): Record<string, unknown> | null {
+  try {
+    const data: unknown = JSON.parse(raw)
+    return typeof data === 'object' && data !== null && !Array.isArray(data) ? (data as Record<string, unknown>) : null
+  } catch {
+    return null
+  }
+}
+
+async function generarEnModal(
+  prompt: string,
+  motivo: MotivoModal,
+  settings: LogoImageSettings,
+  deadline: number,
+  fetchFn: typeof fetch,
+  llamadas: LlamadaImagen[],
+): Promise<ImagenLogoResult> {
+  const restante = deadline - Date.now()
+  if (restante <= 0) return { kind: 'no_disponible', motivo, llamadas }
+
+  const signal = AbortSignal.timeout(restante)
+  const started = Date.now()
+  let respuesta: { status: number; raw: string }
+  try {
+    respuesta = await postModal(fetchFn, settings, prompt, signal)
+  } catch {
+    const resultado = signal.aborted ? 'timeout' : 'red'
+    llamadas.push({ backend: 'modal', resultado, status: null, codigo: null, ms: Date.now() - started })
+    return { kind: 'no_disponible', motivo, llamadas }
+  }
+  const ms = Date.now() - started
+  const { status, raw } = respuesta
+  const data = parseJson(raw)
+
+  if (status === 400) {
+    // modal-logo/afterhours_logo/pedidos.py: {"error": <stable code>, "detalle"}. The detail stays out of the log.
+    const codigo = typeof data?.error === 'string' ? data.error : null
+    llamadas.push({ backend: 'modal', resultado: 'error_pedido', status, codigo, ms })
+    return { kind: 'error_pedido', backend: 'modal', codigo, llamadas }
+  }
+  if (status !== 200) {
+    llamadas.push({ backend: 'modal', resultado: 'http', status, codigo: null, ms })
+    return { kind: 'no_disponible', motivo, llamadas }
+  }
+  const imagen = data?.imagen
+  if (typeof imagen !== 'string' || !imagen || !isInt(data?.seed) || !isInt(data?.clip_tokens) || !isInt(data?.t5_tokens)) {
+    llamadas.push({ backend: 'modal', resultado: 'respuesta', status, codigo: null, ms })
+    return { kind: 'no_disponible', motivo, llamadas }
+  }
+  llamadas.push({ backend: 'modal', resultado: 'ok', status, codigo: null, ms })
+  return {
+    kind: 'ok',
+    backend: 'modal',
+    imagen,
+    motivo,
+    seed: data.seed as number,
+    clip_tokens: data.clip_tokens as number,
+    t5_tokens: data.t5_tokens as number,
+    llamadas,
+  }
+}
+
+/**
+ * One grid. At most 1 call to Workers AI and 1 to Modal; the second grid of D28.4 belongs to step 9.
+ * `deadline` is an epoch in ms (the /logo budget); Modal gets whatever is left of it.
+ */
+export async function generarImagenLogo(
+  logo: LogoPromptInput,
+  settings: LogoImageSettings,
+  deadline: number,
+  deps: ImagenLogoDeps,
+): Promise<ImagenLogoResult> {
+  const { prompt } = buildLogoPrompt(logo)
+  const modelo = logo.detail === 'detailed' ? settings.modeloDetallado : settings.modeloSimple
+  const llamadas: LlamadaImagen[] = []
+
+  const restante = deadline - Date.now()
+  if (restante <= 0) return { kind: 'no_disponible', motivo: 'timeout', llamadas }
+
+  const started = Date.now()
+  let motivo: MotivoModal
+  try {
+    const salida: unknown = await conTimeout(
+      deps.ai.run(modelo, { prompt, steps: WAI_STEPS }),
+      Math.min(settings.waiTimeoutMs, restante),
+    )
+    const imagen = (salida as { image?: unknown } | null)?.image
+    if (typeof imagen === 'string' && imagen) {
+      llamadas.push({ backend: 'workers-ai', modelo, resultado: 'ok', codigo: null, ms: Date.now() - started })
+      return { kind: 'ok', backend: 'workers-ai', imagen, modelo, llamadas }
+    }
+    motivo = 'sin_imagen'
+    llamadas.push({ backend: 'workers-ai', modelo, resultado: motivo, codigo: null, ms: Date.now() - started })
+  } catch (err) {
+    const ms = Date.now() - started
+    if (err instanceof TimeoutWai) {
+      motivo = 'timeout'
+      llamadas.push({ backend: 'workers-ai', modelo, resultado: motivo, codigo: null, ms })
+    } else {
+      const clasificacion = clasificarErrorWai(err)
+      llamadas.push({ backend: 'workers-ai', modelo, resultado: clasificacion.motivo, codigo: clasificacion.codigo, ms })
+      if (!clasificacion.aModal) return { kind: 'error_pedido', backend: 'workers-ai', codigo: clasificacion.codigo, llamadas }
+      motivo = clasificacion.motivo as MotivoModal
+    }
+  }
+  return generarEnModal(prompt, motivo, settings, deadline, deps.fetch, llamadas)
+}
