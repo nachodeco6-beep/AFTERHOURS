@@ -1,0 +1,2 @@
+# W6 paso 10: las fixtures de fuentes se comparan por sha256 con el manifiesto: sin conversion de fin de linea.
+tests/fixtures/fuentes/** -text
