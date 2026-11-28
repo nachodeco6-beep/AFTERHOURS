@@ -10,7 +10,7 @@ Un pedido mal armado es un ErrorPedido con un `codigo` estable; app.py lo respon
     tipo:<campo>    el campo no tiene el tipo esperado
     prompt_vacio    /generar: prompt vacio o solo espacios
     prompt_largo    /generar: prompt de mas de MAX_PROMPT caracteres (el corte de buildLogoPrompt, paso 2)
-Los de /procesar (base64, imagen, tamano, detail, texture) estan en servicio.py.
+Los de /procesar (base64, imagen, tamano, detail, texture) estan en servicio.py y los de /nombre en nombre.py.
 """
 
 import json
@@ -30,10 +30,10 @@ class ErrorPedido(ValueError):
         return {"error": self.codigo, "detalle": self.detalle}
 
 
-def leer_json(cuerpo):
-    """bytes del cuerpo -> dict. ErrorPedido si es grande, no es JSON o no es un objeto."""
-    if len(cuerpo) > MAX_CUERPO:
-        raise ErrorPedido("cuerpo_grande", f"el cuerpo mide {len(cuerpo)} bytes (maximo {MAX_CUERPO})")
+def leer_json(cuerpo, maximo=MAX_CUERPO):
+    """bytes del cuerpo -> dict. ErrorPedido si pasa de `maximo` bytes, no es JSON o no es un objeto."""
+    if len(cuerpo) > maximo:
+        raise ErrorPedido("cuerpo_grande", f"el cuerpo mide {len(cuerpo)} bytes (maximo {maximo})")
     try:
         obj = json.loads(cuerpo.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as e:

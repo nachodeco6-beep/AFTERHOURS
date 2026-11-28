@@ -1,7 +1,7 @@
 """Tests de privacidad de logs de modal-logo/app.py: verifica que _log y la salida
 por stdout/stderr nunca escriban el prompt, el nombre de marca, la imagen ni el
-cuerpo del pedido en ninguna de las 4 llamadas (cargar, generar 200, generar 400
-y procesar).
+cuerpo del pedido en ninguna de las llamadas (cargar, generar 200, generar 400,
+procesar y, desde el paso 10, nombre 200 y 400).
 
 Carga modal-logo/app.py sin modificarlo, usando importlib y dobles de modal,
 fastapi, torch y diffusers bajo mock.patch.dict(sys.modules). pedidos, servicio,
@@ -71,7 +71,10 @@ CLAVES_PERMITIDAS = {
     }),
     ("procesar", 200): frozenset({"evento", "status", "error", "entregables", "ms"}),
     ("procesar", 400): frozenset({"evento", "status", "error", "entregables", "ms"}),
+    ("nombre", 200): frozenset({"evento", "status", "error", "par", "tratamiento", "glifos", "ms"}),
+    ("nombre", 400): frozenset({"evento", "status", "error", "par", "tratamiento", "glifos", "ms"}),
 }
+FIXTURE_FUENTES = MODAL_LOGO_DIR / "tests" / "fixtures" / "fuentes"
 
 _VERSION_REAL = importlib.metadata.version
 _VERSIONES_DOBLES = {
@@ -121,6 +124,12 @@ class _ImagenModalFalsa:
         return self
 
     def add_local_dir(self, *args, **kwargs):
+        return self
+
+    def add_local_file(self, *args, **kwargs):
+        return self
+
+    def run_commands(self, *args, **kwargs):
         return self
 
     def imports(self):
@@ -437,6 +446,39 @@ class AppLogSinDatosUsuario(unittest.TestCase):
         reg_400 = self._verificar_registro_unico(out_400, err_400, "procesar", 400)
         self.assertEqual(reg_400["error"], "detail")
         self.assertIsNone(reg_400["entregables"])
+
+    def test_nombre_200_y_400_no_loguean_el_nombre_ni_los_contornos(self):
+        """Paso 10: el nombre de la marca (el texto del pedido) no va al log, ni transformado ni en contornos."""
+        cuerpo_200 = json.dumps({"par": 2, "texto": CENTINELA_MARCA, "tratamiento": "minusculas-normal"}).encode()
+        cuerpo_largo = json.dumps({"par": 2, "texto": CENTINELA_MARCA * 2, "tratamiento": "titulo-normal"}).encode()
+        cuerpo_glifo = json.dumps({"par": 2, "texto": CENTINELA_MARCA[:20] + "中",
+                                   "tratamiento": "mayusculas-normal"}).encode()
+        with mock.patch.dict("os.environ", {"AH_FUENTES": str(FIXTURE_FUENTES)}), _cargar_app() as app_mod:
+            r200, out200, err200, av200 = _ejecutar_capturando(app_mod.nombre, _RequestFalso(cuerpo_200))
+            casos400 = [(c, *_ejecutar_capturando(app_mod.nombre, _RequestFalso(c)))
+                        for c in (cuerpo_largo, cuerpo_glifo)]
+
+        self.assertEqual(r200.status_code, 200)
+        self.assertEqual(r200.content["texto"], CENTINELA_MARCA.lower())
+        primer_d = r200.content["glifos"][0]["d"]
+        self.assertTrue(primer_d.startswith("M"))
+        self._verificar_sin_centinelas(out200, err200, av200, [
+            ("marca", CENTINELA_MARCA), ("marca_transformada", CENTINELA_MARCA.lower()),
+            ("cuerpo", cuerpo_200.decode()), ("primer_d", primer_d), ("fragmento_marca", CENTINELA_MARCA[6:20])],
+            "nombre 200")
+        reg = self._verificar_registro_unico(out200, err200, "nombre", 200)
+        self.assertEqual((reg["par"], reg["tratamiento"], reg["glifos"], reg["error"]),
+                         (2, "minusculas-normal", len(CENTINELA_MARCA), None))
+
+        for (cuerpo, resp, out, err, av), codigo in zip(casos400, ("texto_largo", "glifo_faltante")):
+            with self.subTest(codigo=codigo):
+                self.assertEqual(resp.status_code, 400)
+                self.assertEqual(resp.content["error"], codigo)
+                self._verificar_sin_centinelas(out, err, av, [
+                    ("marca", CENTINELA_MARCA[:20]), ("cuerpo", cuerpo.decode()),
+                    ("error_detalle", resp.content["detalle"])], f"nombre 400 ({codigo})")
+                reg = self._verificar_registro_unico(out, err, "nombre", 400)
+                self.assertEqual((reg["error"], reg["glifos"]), (codigo, None))
 
 
 if __name__ == "__main__":

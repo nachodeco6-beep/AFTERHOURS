@@ -1,12 +1,15 @@
-"""W6, paso 7: la app de Modal del logo. Dos endpoints web, los dos POST y con proxy auth (Modal-Key y Modal-Secret en
+"""W6, pasos 7 y 10: la app de Modal del logo. Tres endpoints web, los tres POST y con proxy auth (Modal-Key y Modal-Secret en
 las cabeceras; sin ellas Modal responde 401 antes de llegar a este codigo):
 
     FluxSchnell.generar  GPU (A100 de 40 u 80 GB, D28.7: nunca L4). {"prompt"} -> grilla 2x2 de FLUX.1 schnell en PNG
                          (base64), con la seed, los tokens de CLIP y de T5 y los tiempos.
     procesar             CPU. {"imagen", "detail", "texture"} -> pasos 3 a 6 (afterhours_logo/servicio.py).
+    nombre               CPU. {"par", "texto", "tratamiento"} -> el nombre en contornos con la titular del par (paso 10,
+                         afterhours_logo/nombre.py). Las tipografias (google/fonts, commit fijo, fuentes/manifiesto.json)
+                         se bajan al construir la imagen con fuentes/bajar.py, que verifica cada sha256: el pedido no usa red.
 
 Un pedido mal armado -> 400 {"error", "detalle"} (afterhours_logo/pedidos.py y servicio.py). Lo demas es un error
-nuestro (500). El log lleva conteos y tiempos, nunca el prompt (trae el `subject` del usuario).
+nuestro (500). El log lleva conteos y tiempos, nunca el prompt (trae el `subject` del usuario) ni el nombre de la marca.
 
 Solo `modal serve` (efimero) hasta W4: `modal deploy` es publicar y pide permiso.
 
@@ -32,7 +35,12 @@ APP_NAME = "afterhours-logo"
 AQUI = Path(__file__).resolve().parent
 PAQUETE = AQUI / "afterhours_logo"
 REQUIREMENTS = AQUI / "requirements.txt"
+REQUIREMENTS_NOMBRE = AQUI / "requirements-nombre.txt"   # paso 10: fontTools y uharfbuzz, solo para /nombre
 REMOTO_PAQUETE = "/root/afterhours_logo"
+MANIFIESTO = AQUI / "fuentes" / "manifiesto.json"
+BAJAR = AQUI / "fuentes" / "bajar.py"
+REMOTO_FUENTES = "/root/fuentes"     # afterhours_logo/fuentes.py lo busca al lado del paquete
+DIR_FUENTES = "/fuentes"             # donde quedan los TTF (AH_FUENTES)
 FASTAPI = "fastapi[standard]==0.162.0"  # 23/10/2026 en PyPI
 PYTHON_CPU = "3.14"
 PYTHON_GPU = "3.12"   # la de L0
@@ -54,6 +62,9 @@ CPU_PROCESAR = 1.0      # plan de W6, seccion 5: unos 3 s de 1 nucleo y 1 GiB po
 MEMORIA_PROCESAR = 1024
 TIMEOUT_PROCESAR = 120
 TIMEOUT_GPU = 300
+CPU_NOMBRE = 1.0
+MEMORIA_NOMBRE = 1024
+TIMEOUT_NOMBRE = 60
 SCALEDOWN_GPU = 30      # el de L0: la segunda llamada del paso 9 la agarra caliente; sin contenedor caliente fijo
 
 
@@ -71,7 +82,19 @@ def imagen_gpu():
             .uv_pip_install(FASTAPI))
 
 
+def imagen_fuentes():
+    """La de CPU mas fontTools y uharfbuzz (requirements-nombre.txt) y las tipografias del manifiesto, bajadas y
+    verificadas al construir (capa antes del codigo). La imagen de /procesar no cambia."""
+    return (imagen_cpu()
+            .uv_pip_install(requirements=[str(REQUIREMENTS_NOMBRE)])
+            .add_local_file(MANIFIESTO, f"{REMOTO_FUENTES}/manifiesto.json", copy=True)
+            .add_local_file(BAJAR, f"{REMOTO_FUENTES}/bajar.py", copy=True)
+            .run_commands(f"python {REMOTO_FUENTES}/bajar.py {REMOTO_FUENTES}/manifiesto.json {DIR_FUENTES}")
+            .env({"AH_FUENTES": DIR_FUENTES}))
+
+
 imagen_procesar = imagen_cpu().add_local_dir(PAQUETE, REMOTO_PAQUETE)
+imagen_nombre = imagen_fuentes().add_local_dir(PAQUETE, REMOTO_PAQUETE)
 imagen_flux = imagen_gpu().add_local_dir(PAQUETE, REMOTO_PAQUETE)
 
 with imagen_procesar.imports():
@@ -94,6 +117,19 @@ async def procesar(request: Request):
     inicio = time.perf_counter()
     status, payload = servicio.atender_procesar(await request.body())
     _log("procesar", status=status, error=payload.get("error"), entregables=payload.get("entregables"),
+         ms=round((time.perf_counter() - inicio) * 1000, 1))
+    return JSONResponse(payload, status_code=status)
+
+
+@app.function(image=imagen_nombre, cpu=CPU_NOMBRE, memory=MEMORIA_NOMBRE, timeout=TIMEOUT_NOMBRE)
+@modal.fastapi_endpoint(method="POST", requires_proxy_auth=True)
+async def nombre(request: Request):
+    from afterhours_logo import nombre as N
+
+    inicio = time.perf_counter()
+    status, payload = N.atender_nombre(await request.body())
+    _log("nombre", status=status, error=payload.get("error"), par=payload.get("par"),
+         tratamiento=payload.get("tratamiento"), glifos=len(payload["glifos"]) if status == 200 else None,
          ms=round((time.perf_counter() - inicio) * 1000, 1))
     return JSONResponse(payload, status_code=status)
 

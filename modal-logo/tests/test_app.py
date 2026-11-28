@@ -58,9 +58,10 @@ def endpoints(t):
 
 
 class Endpoints(unittest.TestCase):
-    def test_exactly_two_post_endpoints_and_both_require_proxy_auth(self):
+    def test_exactly_three_post_endpoints_and_all_require_proxy_auth(self):
         self.assertEqual(endpoints(arbol()), {
             "procesar": {"method": "POST", "requires_proxy_auth": True},
+            "nombre": {"method": "POST", "requires_proxy_auth": True},
             "FluxSchnell.generar": {"method": "POST", "requires_proxy_auth": True},
         })
 
@@ -102,6 +103,59 @@ class ImagenCpu(unittest.TestCase):
                 if nombre(n).endswith("uv_pip_install") and "requirements" in kwargs(n)]
         self.assertEqual(reqs, ["[str(REQUIREMENTS)]"])
         self.assertEqual(ast.unparse(c["REQUIREMENTS"]), "AQUI / 'requirements.txt'")
+
+
+
+class ImagenNombre(unittest.TestCase):
+    """Paso 10: las tipografias se bajan y verifican al construir la imagen de /nombre, en una capa antes del codigo."""
+
+    def test_fonts_layer_downloads_and_verifies_with_bajar(self):
+        t = arbol()
+        c = {k: ast.unparse(v) for k, v in constantes(t).items()}
+        self.assertEqual(c["MANIFIESTO"], "AQUI / 'fuentes' / 'manifiesto.json'")
+        self.assertEqual(c["BAJAR"], "AQUI / 'fuentes' / 'bajar.py'")
+        self.assertEqual((c["REMOTO_FUENTES"], c["DIR_FUENTES"], c["REMOTO_PAQUETE"]),
+                         ("'/root/fuentes'", "'/fuentes'", "'/root/afterhours_logo'"))
+        funcion = next(n for n in t.body if isinstance(n, ast.FunctionDef) and n.name == "imagen_fuentes")
+        llamadas = [n for n in ast.walk(funcion) if isinstance(n, ast.Call)]
+        locales = [(ast.unparse(n.args[0]), ast.unparse(n.args[1]), ast.unparse(kwargs(n)["copy"]))
+                   for n in llamadas if nombre(n).endswith("add_local_file")]
+        self.assertEqual(sorted(locales), [("BAJAR", "f'{REMOTO_FUENTES}/bajar.py'", "True"),
+                                           ("MANIFIESTO", "f'{REMOTO_FUENTES}/manifiesto.json'", "True")])
+        comandos = [ast.unparse(n.args[0]) for n in llamadas if nombre(n).endswith("run_commands")]
+        self.assertEqual(comandos, ["f'python {REMOTO_FUENTES}/bajar.py {REMOTO_FUENTES}/manifiesto.json {DIR_FUENTES}'"])
+        envs = [ast.unparse(n.args[0]) for n in llamadas if nombre(n).endswith(".env")]
+        self.assertEqual(envs, ["{'AH_FUENTES': DIR_FUENTES}"])
+        self.assertIn("imagen_cpu", [nombre(n) for n in llamadas])
+        self.assertEqual(c["imagen_nombre"], "imagen_fuentes().add_local_dir(PAQUETE, REMOTO_PAQUETE)")
+
+    def test_nombre_runs_on_that_image(self):
+        t = arbol()
+        funcion = next(n for n in t.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "nombre")
+        dec = next(d for d in funcion.decorator_list if nombre(d) == "app.function")
+        self.assertEqual(nombre(kwargs(dec)["image"]), "imagen_nombre")
+
+    def test_requirements_nombre_pins_exactly_the_two_packages_installed_here(self):
+        """Santino, 28/11: fontTools y uharfbuzz en un archivo aparte; requirements.txt (paridad de /procesar) no cambia."""
+        import importlib.metadata
+        pins = {}
+        for linea in (APP.parent / "requirements-nombre.txt").read_text(encoding="utf-8").splitlines():
+            if linea.strip() and not linea.startswith("#"):
+                nombre_paquete, version = linea.strip().split("==")
+                pins[nombre_paquete] = version
+        self.assertEqual(pins, {"fonttools": "4.68.0", "uharfbuzz": "0.57.0"})
+        for nombre_paquete, version in pins.items():
+            self.assertEqual(importlib.metadata.version(nombre_paquete), version, nombre_paquete)
+        base = (APP.parent / "requirements.txt").read_text(encoding="utf-8").lower()
+        self.assertFalse([p for p in ("fonttools", "uharfbuzz", "brotli") if p in base])
+
+    def test_the_fonts_image_installs_requirements_nombre(self):
+        t = arbol()
+        self.assertEqual(ast.unparse(constantes(t)["REQUIREMENTS_NOMBRE"]), "AQUI / 'requirements-nombre.txt'")
+        funcion = next(n for n in t.body if isinstance(n, ast.FunctionDef) and n.name == "imagen_fuentes")
+        reqs = [ast.unparse(kwargs(n)["requirements"]) for n in ast.walk(funcion)
+                if isinstance(n, ast.Call) and nombre(n).endswith("uv_pip_install") and "requirements" in kwargs(n)]
+        self.assertEqual(reqs, ["[str(REQUIREMENTS_NOMBRE)]"])
 
 
 if __name__ == "__main__":
