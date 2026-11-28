@@ -14,6 +14,7 @@
  */
 import type { Logo, LogoOption, LogoTexture } from '../../shared/types.ts'
 import {
+  codigoModal400,
   generarImagenLogo,
   logoImageMissing,
   logoImageSettings,
@@ -190,7 +191,7 @@ async function procesar(
   const data = parseJson(respuesta.raw)
   if (respuesta.status === 400) {
     // {"error": <stable code>, "detalle"}: the detail stays out of the log.
-    nota('error_pedido', 400, typeof data?.error === 'string' ? data.error : null, null)
+    nota('error_pedido', 400, codigoModal400(data), null)
     return { kind: 'error_pedido' }
   }
   if (respuesta.status !== 200) {

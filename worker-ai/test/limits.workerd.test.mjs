@@ -190,7 +190,9 @@ let unexpected = []
 const FAKE_AI = `
 import { WorkerEntrypoint } from 'cloudflare:workers'
 export class FakeAi extends WorkerEntrypoint {
-  async run(model, inputs) {
+  async run(model, inputs, options) {
+    // The Worker must pass the signal, as it does to the real binding: without it this fails and the logo goes to Modal.
+    if (!(options?.signal instanceof AbortSignal)) throw new Error('5006: sin signal')
     await new Promise((resolve) => setTimeout(resolve, 100))
     return { image: '/9j/grilla-simulada-en-workerd' }
   }
@@ -220,6 +222,8 @@ function startLogo(bindings) {
           modules: true,
           script,
           compatibilityDate: '2025-10-01',
+          // The real binding takes `{ signal }` (AiOptions.signal); a simulated one over RPC only gets it with this flag.
+          compatibilityFlags: ['enable_abortsignal_rpc'],
           durableObjects: { LIMITS: { className: 'LimitsDO', useSQLite: true } },
           serviceBindings: { AI: { name: 'fake-ai', entrypoint: 'FakeAi' } },
           outboundService: logoOutbound,
@@ -257,7 +261,7 @@ function startLogo(bindings) {
             ...bindings,
           },
         },
-        { name: 'fake-ai', modules: true, script: FAKE_AI, compatibilityDate: '2025-10-01' },
+        { name: 'fake-ai', modules: true, script: FAKE_AI, compatibilityDate: '2025-10-01', compatibilityFlags: ['enable_abortsignal_rpc'] },
       ],
     }),
   )

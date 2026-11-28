@@ -7,10 +7,13 @@
  * Workers AI error codes: the official table (developers.cloudflare.com/workers-ai/platform/errors, 06/11/2026) and what
  * L0 got for real (8007 NSFW and 5006 bad input, in resultados_errores/l0/generar/). 4006 is not in the table: it is what
  * the Cloudflare forum reports, with a 429, for the used-up daily allocation. How the binding throws its errors is not
- * documented: the code is read from `err.code` (a number) or from the first "NNNN:" of the message before the "(uuid)".
- * That is an ASSUMPTION, checked in step 12b with real calls.
+ * documented: workerd builds the message as "<code>: <message>" and (today) sets no numeric `err.code`, so the code is read
+ * from `err.code` when it is an integer of 1000 to 9999, or from the first "NNNN:" of the message before the "(uuid)".
+ * The message is read from any object with a text `message`, not only from an `Error`. That is an ASSUMPTION, checked in
+ * step 12b with real calls.
  *
- * A timeout of Workers AI does not cancel the inference (the binding takes no signal): it may be billed anyway.
+ * When the wait for Workers AI ends (LOGO_WAI_TIMEOUT_MS or the deadline) the binding gets an abort through `AiOptions.signal`
+ * and the race stays as a backup. Whether the inference is cancelled, or not billed, is not documented: assume it may be billed.
  */
 import { buildLogoPrompt, type LogoPromptInput } from './logo-prompt.ts'
 
@@ -42,9 +45,22 @@ export interface LogoImageSettings {
 
 const nonEmpty = (raw: string | undefined): string | null => (typeof raw === 'string' && raw.trim() ? raw.trim() : null)
 
+/** setTimeout takes at most 2^31 - 1 ms: above that it fires at once. */
+const MAX_TIMER_MS = 2147483647
+
 function positiveInt(raw: string | undefined): number | null {
-  return typeof raw === 'string' && /^[1-9]\d*$/.test(raw.trim()) ? Number(raw.trim()) : null
+  if (typeof raw !== 'string' || !/^[1-9]\d*$/.test(raw.trim())) return null
+  const value = Number(raw.trim())
+  return value <= MAX_TIMER_MS ? value : null
 }
+
+/** Milliseconds left to the deadline, or null when there are none or the deadline is not a finite number. */
+function restanteMs(deadline: number): number | null {
+  const restante = deadline - Date.now()
+  return Number.isFinite(restante) && restante > 0 ? restante : null
+}
+
+const isInt = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value)
 
 /** Only a plain https URL: no query, no fragment and no user or password, so nothing secret can ride in it. */
 export function modalUrl(raw: string | undefined): string | null {
@@ -117,10 +133,16 @@ const PEDIDO_MAL_ARMADO: ReadonlySet<number> = new Set([5004, 5006, 5007, 3003, 
 /** The Workers AI code of a thrown error, or null. */
 export function codigoErrorWai(err: unknown): number | null {
   if (typeof err === 'object' && err !== null) {
+    // Only a Workers AI code (4 digits). Another number (an HTTP status, 0, -1) says nothing: the message is read.
     const code = (err as { code?: unknown }).code
-    if (typeof code === 'number' && Number.isInteger(code)) return code
+    if (isInt(code) && code >= 1000 && code <= 9999) return code
   }
-  const message = err instanceof Error ? err.message : typeof err === 'string' ? err : ''
+  let message = ''
+  if (typeof err === 'string') message = err
+  else if (typeof err === 'object' && err !== null) {
+    const text = (err as { message?: unknown }).message
+    if (typeof text === 'string') message = text
+  }
   // The "(uuid)" at the end can hold 4 digits followed by nothing like a code; it never counts.
   const match = /(?:^|\D)(\d{4}):/.exec(message.split('(')[0])
   return match ? Number(match[1]) : null
@@ -172,19 +194,35 @@ export interface ImagenLogoDeps {
 
 class TimeoutWai extends Error {}
 
-async function conTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+/**
+ * Runs `start` with a signal that is aborted when `ms` pass. The timeout rejects first and aborts after, so the race is
+ * always won by the timeout and not by the rejection that the abort causes. The abort never happens on success or on an error.
+ */
+async function conTimeout<T>(start: (signal: AbortSignal) => Promise<T>, ms: number): Promise<T> {
+  const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | null = null
   const limite = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new TimeoutWai()), ms)
+    timer = setTimeout(() => {
+      reject(new TimeoutWai())
+      controller.abort()
+    }, ms)
   })
   try {
-    return await Promise.race([work, limite])
+    return await Promise.race([start(controller.signal), limite])
   } finally {
     clearTimeout(timer)
   }
 }
 
-const isInt = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value)
+/** The text of a 400 from Modal that may go to the log: a stable code (lowercase, `_` and `:`), else 'otro'. */
+const CODIGO_MODAL_400 = /^[a-z0-9_:]{1,64}$/
+
+/** `error` of a 400 of /generar or /procesar: modal-logo/afterhours_logo/pedidos.py gives stable codes; anything else is not logged. */
+export function codigoModal400(data: Record<string, unknown> | null): string | null {
+  const error = data?.error
+  if (typeof error !== 'string') return null
+  return CODIGO_MODAL_400.test(error) ? error : 'otro'
+}
 
 /**
  * One POST to an endpoint of modal-logo/app.py (also /procesar, src/logo.ts). The proxy auth keys go only in the headers.
@@ -207,6 +245,11 @@ export async function postModal(
       body: JSON.stringify(body),
       signal,
     })
+    // The callers only read the body of a 200 and of a 400: any other answer is not read (it may hang or be large).
+    if (res.status !== 200 && res.status !== 400) {
+      await res.body?.cancel()
+      return { status: res.status, raw: '' }
+    }
     return { status: res.status, raw: await res.text() }
   })()
   return Promise.race([work, aborted])
@@ -229,8 +272,8 @@ async function generarEnModal(
   fetchFn: typeof fetch,
   llamadas: LlamadaImagen[],
 ): Promise<ImagenLogoResult> {
-  const restante = deadline - Date.now()
-  if (restante <= 0) return { kind: 'no_disponible', motivo, llamadas }
+  const restante = restanteMs(deadline)
+  if (restante === null) return { kind: 'no_disponible', motivo, llamadas }
 
   const signal = AbortSignal.timeout(restante)
   const started = Date.now()
@@ -248,7 +291,7 @@ async function generarEnModal(
 
   if (status === 400) {
     // modal-logo/afterhours_logo/pedidos.py: {"error": <stable code>, "detalle"}. The detail stays out of the log.
-    const codigo = typeof data?.error === 'string' ? data.error : null
+    const codigo = codigoModal400(data)
     llamadas.push({ backend: 'modal', resultado: 'error_pedido', status, codigo, ms })
     return { kind: 'error_pedido', backend: 'modal', codigo, llamadas }
   }
@@ -257,7 +300,7 @@ async function generarEnModal(
     return { kind: 'no_disponible', motivo, llamadas }
   }
   const imagen = data?.imagen
-  if (typeof imagen !== 'string' || !imagen || !isInt(data?.seed) || !isInt(data?.clip_tokens) || !isInt(data?.t5_tokens)) {
+  if (typeof imagen !== 'string' || !imagen.trim() || !isInt(data?.seed) || !isInt(data?.clip_tokens) || !isInt(data?.t5_tokens)) {
     llamadas.push({ backend: 'modal', resultado: 'respuesta', status, codigo: null, ms })
     return { kind: 'no_disponible', motivo, llamadas }
   }
@@ -301,19 +344,19 @@ export async function generarImagenLogo(
   const modelo = modeloWai(logo, settings)
   const llamadas: LlamadaImagen[] = []
 
-  const restante = deadline - Date.now()
-  if (restante <= 0) return { kind: 'no_disponible', motivo: 'timeout', llamadas }
+  const restante = restanteMs(deadline)
+  if (restante === null) return { kind: 'no_disponible', motivo: 'timeout', llamadas }
   if (ruta && 'directoAModal' in ruta) return generarEnModal(prompt, ruta.directoAModal, settings, deadline, deps.fetch, llamadas)
 
   const started = Date.now()
   let motivo: MotivoModal
   try {
     const salida: unknown = await conTimeout(
-      deps.ai.run(modelo, { prompt, steps: WAI_STEPS }),
+      (signal) => deps.ai.run(modelo, { prompt, steps: WAI_STEPS }, { signal }),
       Math.min(settings.waiTimeoutMs, restante),
     )
     const imagen = (salida as { image?: unknown } | null)?.image
-    if (typeof imagen === 'string' && imagen) {
+    if (typeof imagen === 'string' && imagen.trim()) {
       llamadas.push({ backend: 'workers-ai', modelo, resultado: 'ok', codigo: null, ms: Date.now() - started })
       return { kind: 'ok', backend: 'workers-ai', imagen, modelo, llamadas }
     }

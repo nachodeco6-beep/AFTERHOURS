@@ -9,6 +9,7 @@ import {
   WAI_STEPS,
   clasificarErrorWai,
   codigoErrorWai,
+  codigoModal400,
   generarImagenLogo,
   logoImageSettings,
 } from '../src/logo-image.ts'
@@ -36,10 +37,10 @@ const BAD_INPUT_L0 =
 function aiQue(step) {
   const ai = {
     calls: [],
-    async run(model, inputs) {
-      ai.calls.push({ model, inputs })
+    async run(model, inputs, options) {
+      ai.calls.push({ model, inputs, options })
       if (ai.calls.length > 1) throw new assert.AssertionError({ message: 'segunda llamada a Workers AI' })
-      return step()
+      return step(options)
     },
   }
   return ai
@@ -62,6 +63,11 @@ const waiError = (message, extra = {}) => () => {
 }
 const waiCodigo = (codigo, texto = 'AiError: algo') => waiError(`${codigo}: ${texto}`)
 const waiCuelga = () => () => new Promise(() => {})
+// Hangs until the signal it was given is aborted, and then fails with 3008 (the way a real abort would).
+const waiCuelgaConSenal = () => (options) =>
+  new Promise((_, reject) => {
+    options.signal.addEventListener('abort', () => reject(new Error('3008: AiError: Request was aborted')), { once: true })
+  })
 
 const modalOk = (extra = {}) => () =>
   Response.json({ imagen: IMAGEN_MODAL, formato: 'png', seed: 230451203, clip_tokens: 76, t5_tokens: 84, ...extra })
@@ -141,6 +147,17 @@ const A_MODAL = [
   ['a 200 without image', () => ({}), 'sin_imagen', null],
   ['a 200 with an empty image', waiOk(''), 'sin_imagen', null],
   ['a null answer', () => null, 'sin_imagen', null],
+  ['a 200 with an image of only spaces', waiOk('   '), 'sin_imagen', null],
+  ['a 200 with an image of only a newline, a tab and a space', waiOk('\n\t '), 'sin_imagen', null],
+  [
+    'an error that is a plain object with a message (not an Error)',
+    () => {
+      throw { message: '3036: AiError: daily allocation' }
+    },
+    'cupo',
+    3036,
+  ],
+  ['an err.code that is not a Workers AI code (400): the code is in the message', waiError('3040: capacity', { code: 400 }), 'capacidad', 3040],
 ]
 
 for (const [nombre, step, motivo, codigo] of A_MODAL) {
@@ -183,7 +200,54 @@ test('the Workers AI timeout never goes past the deadline', async () => {
   assert.ok(fetch.calls.length <= 1)
 })
 
+test('Workers AI gets a signal that is not aborted at the call and stays so after a success', async () => {
+  const ai = aiQue(waiOk())
+  await correr(ai, modalQue())
+  const { signal } = ai.calls[0].options
+  assert.ok(signal instanceof AbortSignal)
+  assert.equal(signal.aborted, false)
+})
+
+test('the signal is aborted when LOGO_WAI_TIMEOUT_MS passes (200 ms here), not before, and the timeout is the reason', async () => {
+  const ai = aiQue(waiCuelgaConSenal())
+  const fetch = modalQue(modalOk())
+  const promesa = correr(ai, fetch)
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  assert.equal(ai.calls[0].options.signal.aborted, false, 'abortada antes del timeout')
+  const result = await promesa
+  assert.equal(ai.calls[0].options.signal.aborted, true)
+  // The rejection caused by the abort (3008) must not win over the timeout of ours: it leaves no code in the log.
+  assert.deepEqual(
+    [result.llamadas[0].backend, result.llamadas[0].resultado, result.llamadas[0].codigo],
+    ['workers-ai', 'timeout', null],
+  )
+  assert.equal(result.motivo, 'timeout')
+})
+
+test('the signal is also aborted when the deadline comes before LOGO_WAI_TIMEOUT_MS', async () => {
+  const ai = aiQue(waiCuelgaConSenal())
+  const fetch = modalQue()
+  const settings = { ...SETTINGS, waiTimeoutMs: 60_000 }
+  const result = await correr(ai, fetch, { settings, deadline: Date.now() + 150 })
+  assert.equal(ai.calls[0].options.signal.aborted, true)
+  assert.equal(result.kind, 'no_disponible')
+  assert.equal(fetch.calls.length, 0)
+})
+
+test('a Workers AI error that is not a timeout does not abort the signal', async () => {
+  const ai = aiQue(waiCodigo(3036))
+  await correr(ai, modalQue(modalOk()))
+  assert.equal(ai.calls[0].options.signal.aborted, false)
+})
+
 const PEDIDO = [
+  [
+    '5006 in a plain object with a message (not an Error)',
+    () => {
+      throw { message: '5006: AiError: Bad input' }
+    },
+    5006,
+  ],
   ['5006 with the real L0 message', waiCodigo(5006, BAD_INPUT_L0), 5006],
   ['5006 in err.code', waiError(BAD_INPUT_L0, { code: 5006 }), 5006],
   ['5004 invalid data', waiCodigo(5004), 5004],
@@ -221,6 +285,25 @@ test('the code is read from err.code, or from the first NNNN: before the (uuid)'
   assert.equal(codigoErrorWai(new Error('ref 8007 without a colon')), null)
   assert.equal(codigoErrorWai(Object.assign(new Error('x'), { code: '8007' })), null)
   assert.equal(codigoErrorWai(null), null)
+})
+
+test('err.code only counts as an integer from 1000 to 9999; otherwise the message is read', () => {
+  const conCodigo = (message, code) => Object.assign(new Error(message), { code })
+  assert.equal(codigoErrorWai(conCodigo('5006: AiError: Bad input', 400)), 5006)
+  assert.equal(codigoErrorWai(conCodigo('3036: daily', 999)), 3036)
+  assert.equal(codigoErrorWai(conCodigo('4006: daily', 10000)), 4006)
+  for (const code of [400, 999, 10000, 0, -1]) assert.equal(codigoErrorWai(conCodigo('sin codigo', code)), null, String(code))
+  assert.equal(codigoErrorWai(conCodigo('sin codigo', 1000)), 1000)
+  assert.equal(codigoErrorWai(conCodigo('sin codigo', 9999)), 9999)
+})
+
+test('the message is read from any object with a text message, not only from an Error', () => {
+  assert.equal(codigoErrorWai({ message: '5006: AiError: Bad input' }), 5006)
+  assert.equal(codigoErrorWai({ message: '3036: x', code: 'abc' }), 3036)
+  assert.equal(codigoErrorWai({ message: 5006 }), null)
+  assert.equal(codigoErrorWai({ message: null }), null)
+  assert.equal(codigoErrorWai({}), null)
+  assert.equal(codigoErrorWai(undefined), null)
 })
 
 test('digits inside the (uuid) never send a request to Modal as a malformed one, or keep it from going', async () => {
@@ -281,12 +364,60 @@ test('Modal 400: our error with its code, the detail out of the log, and no retr
   sinDatos(result)
 })
 
+test('an image with spaces around it is not trimmed: it goes on as it came', async () => {
+  const result = await correr(aiQue(waiOk(' abc ')), modalQue())
+  assert.equal(result.kind, 'ok')
+  assert.equal(result.imagen, ' abc ')
+})
+
+// The code of a 400 only goes to the log if it is a stable code of pedidos.py (lowercase, _ and :), at most 64 characters.
+test('codigoModal400: stable codes pass; anything else is otro; not a text is null', () => {
+  for (const codigo of ['prompt_largo', 'campo_extra:prompt', 'tamano', 'a1', 'a'.repeat(64)]) {
+    assert.equal(codigoModal400({ error: codigo }), codigo, codigo)
+  }
+  for (const codigo of ['a'.repeat(65), '', 'Prompt_largo', 'con espacio', 'tamano\n', `campo_extra:${PROMPT}`, 'campo-extra', 'año']) {
+    assert.equal(codigoModal400({ error: codigo }), 'otro', JSON.stringify(codigo))
+  }
+  for (const data of [{ error: 5 }, { error: null }, {}, null]) assert.equal(codigoModal400(data), null)
+})
+
+test('Modal 400 with a code that carries the request: the log says otro, never the text', async () => {
+  const fetch = modalQue(modalStatus(400, { error: `campo_extra:${PROMPT}`, detalle: 'x' }))
+  const result = await correr(aiQue(waiCodigo(8007, NSFW_L0)), fetch)
+  assert.equal(result.kind, 'error_pedido')
+  assert.equal(result.codigo, 'otro')
+  assert.equal(result.llamadas[1].codigo, 'otro')
+  sinDatos(result)
+})
+
+test('Modal answers that are not a 200 or a 400 are not read: the body is cancelled and nothing waits for it', async () => {
+  for (const status of [500, 503, 401, 404]) {
+    let cancelado = false
+    const cuerpo = new ReadableStream({
+      start() {},
+      cancel() {
+        cancelado = true
+      },
+    })
+    const fetch = modalQue(() => new Response(cuerpo, { status }))
+    const started = Date.now()
+    const result = await correr(aiQue(waiCodigo(3040)), fetch, { deadline: Date.now() + 5000 })
+    assert.ok(Date.now() - started < 1000, `${status}: tardó ${Date.now() - started} ms`)
+    assert.equal(result.kind, 'no_disponible')
+    assert.equal(result.llamadas[1].resultado, 'http')
+    assert.equal(result.llamadas[1].status, status)
+    assert.equal(cancelado, true, `${status}: cuerpo sin cancelar`)
+  }
+})
+
 const MODAL_FALLA = [
   ['a 500', modalStatus(500), 'http', 500],
   ['a 401 (proxy auth)', modalStatus(401), 'http', 401],
   ['a 200 that is not JSON', () => new Response('no es json', { status: 200 }), 'respuesta', 200],
   ['a 200 without imagen', modalOk({ imagen: undefined }), 'respuesta', 200],
   ['a 200 with an empty imagen', modalOk({ imagen: '' }), 'respuesta', 200],
+  ['a 200 with an imagen of only spaces', modalOk({ imagen: '   ' }), 'respuesta', 200],
+  ['a 200 with an imagen of only a newline and a space', modalOk({ imagen: '\n ' }), 'respuesta', 200],
   ['a 200 without seed', modalOk({ seed: undefined }), 'respuesta', 200],
   ['a 200 with a seed that is not an integer', modalOk({ seed: 1.5 }), 'respuesta', 200],
   ['a 200 without clip_tokens', modalOk({ clip_tokens: '76' }), 'respuesta', 200],
@@ -321,6 +452,19 @@ for (const [nombre, step] of [['hangs', modalCuelga()], ['hangs in the body', mo
   })
 }
 
+test('a deadline that is not a finite number means no time: nothing is called, in any route', async () => {
+  for (const deadline of [NaN, Infinity, -Infinity]) {
+    for (const ruta of [undefined, { directoAModal: 'cupo' }, { sinModal: true }]) {
+      const ai = aiQue(waiOk())
+      const fetch = modalQue(modalOk())
+      const result = await generarImagenLogo(LOGO, SETTINGS, deadline, { ai, fetch }, ruta)
+      assert.equal(ai.calls.length, 0, String(deadline))
+      assert.equal(fetch.calls.length, 0, String(deadline))
+      assert.deepEqual(result, { kind: 'no_disponible', motivo: 'timeout', llamadas: [] }, String(deadline))
+    }
+  }
+})
+
 test('with the deadline gone, nothing is called', async () => {
   const ai = aiQue(waiOk())
   const fetch = modalQue(modalOk())
@@ -348,7 +492,8 @@ test('a missing or wrong variable gives no settings', () => {
     assert.equal(logoImageSettings({ ...ENV, [name]: undefined }), null, `sin ${name}`)
     assert.equal(logoImageSettings({ ...ENV, [name]: '   ' }), null, `${name} vacío`)
   }
-  for (const timeout of ['0', '-1', 'abc', '1.5', '10s']) {
+  assert.equal(logoImageSettings({ ...ENV, LOGO_WAI_TIMEOUT_MS: '2147483647' }).waiTimeoutMs, 2147483647)
+  for (const timeout of ['0', '-1', 'abc', '1.5', '10s', '2147483648', '99999999999999999999']) {
     assert.equal(logoImageSettings({ ...ENV, LOGO_WAI_TIMEOUT_MS: timeout }), null, timeout)
   }
   for (const url of [

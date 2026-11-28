@@ -362,6 +362,37 @@ test('first grid: /procesar failing ends the logo; a 400 is ours (error_pedido) 
   }
 })
 
+test('/procesar 400: only a stable code goes to the log; a code with text of the request says otro', async () => {
+  for (const [error, esperado] of [
+    ['tamano', 'tamano'],
+    ['campo_extra:imagen', 'campo_extra:imagen'],
+    [`Campo_Extra: ${LOGO.subject}`, 'otro'],
+    ['a'.repeat(65), 'otro'],
+  ]) {
+    const result = await run(aiQue(waiOk()), modalQue({ procesar: [status(400, { error, detalle: 'x' })] }), { deadline: Date.now() + 300 })
+    assert.equal(result.kind, 'error_pedido', error)
+    const llamada = result.llamadas.find((l) => l.backend === 'procesar')
+    assert.equal(llamada.codigo, esperado, error)
+    assert.ok(!JSON.stringify(result.llamadas).includes(LOGO.subject), 'el concepto en el log')
+  }
+})
+
+test('/procesar answers that are not a 200 or a 400 are not read: the body is cancelled and nothing waits for it', async () => {
+  let cancelado = false
+  const cuerpo = new ReadableStream({
+    start() {},
+    cancel() {
+      cancelado = true
+    },
+  })
+  const started = Date.now()
+  const result = await run(aiQue(waiOk()), modalQue({ procesar: [() => new Response(cuerpo, { status: 503 })] }), { deadline: Date.now() + 5000 })
+  assert.ok(Date.now() - started < 1000, `tardó ${Date.now() - started} ms`)
+  assert.equal(result.kind, 'no_disponible')
+  assert.equal(result.llamadas.find((l) => l.backend === 'procesar').resultado, 'http')
+  assert.equal(cancelado, true)
+})
+
 test('second grid failing (image or /procesar) delivers the first grid', async () => {
   const imagen = await run(aiQue(waiError(NSFW)), modalQue({ generar: [ok(generado()), status(503)], procesar: [ok(procesado(dos))] }))
   assert.equal(imagen.kind, 'ok')
