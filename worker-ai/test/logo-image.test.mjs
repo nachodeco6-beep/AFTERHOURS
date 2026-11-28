@@ -37,10 +37,16 @@ const BAD_INPUT_L0 =
 function aiQue(step) {
   const ai = {
     calls: [],
-    async run(model, inputs, options) {
+    // Not `async`: the promise of the step goes out as it is, with no extra ticks, so a rejection caused by an abort
+    // reaches the race in the same order as it happens (a test depends on who wins the race: the timeout or the abort).
+    run(model, inputs, options) {
       ai.calls.push({ model, inputs, options })
-      if (ai.calls.length > 1) throw new assert.AssertionError({ message: 'segunda llamada a Workers AI' })
-      return step(options)
+      try {
+        if (ai.calls.length > 1) throw new assert.AssertionError({ message: 'segunda llamada a Workers AI' })
+        return Promise.resolve(step(options))
+      } catch (err) {
+        return Promise.reject(err)
+      }
     },
   }
   return ai
