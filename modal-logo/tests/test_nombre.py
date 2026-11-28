@@ -280,6 +280,12 @@ class Geometria(Sintetica):
         self.assertEqual(m, {"alto_mayuscula": 700, "altura_x": 500, "ascendente": 800, "descendente": 200,
                              "avance": 1100, "caja": [50, -700, 1050, 0]})
 
+    def test_box_is_the_union_when_a_later_glyph_goes_further_left(self):
+        _, _, f = self.fuente(kern=-700)   # V empieza en x = -100: su tinta (-50 a 450) sale a la izquierda de la A
+        r = N.contornos(f, "AV", 0.0)
+        self.assertEqual([g["x"] for g in r["glifos"]], [0, -100])
+        self.assertEqual(r["metricas"]["caja"], [-50, -700, 550, 0])
+
     def test_cap_and_x_height_are_measured_and_os2_is_only_the_fallback(self):
         _, _, f = self.fuente(cap_os2=720, x_os2=480)
         m = N.contornos(f, "AV", 0.0)["metricas"]
