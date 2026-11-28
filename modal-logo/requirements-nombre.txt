@@ -1,0 +1,4 @@
+# W6 paso 10: solo la imagen de /nombre (contornos del nombre; app.py, imagen_fuentes). requirements.txt queda con las
+# versiones de la paridad de /procesar. PyPI 28/11/2026: fontTools MIT, uharfbuzz Apache-2.0 (brotli no hace falta: TTF).
+fonttools==4.68.0
+uharfbuzz==0.57.0
