@@ -8,6 +8,7 @@ import { PALETTES } from '../../src/data/palettes.ts'
 import { TYPE_PAIRS } from '../../src/data/typePairs.ts'
 import worker, { LimitsDO } from '../dist/worker.js'
 import { toGeminiSchema } from '../src/gemini.ts'
+import { verificarLogo } from '../src/logo-token.ts'
 import { renderSystemPrompt } from '../src/prompt.ts'
 import { limitsNamespace } from './support/sqlite-do.mjs'
 import { LOGO } from './support/logo.mjs'
@@ -37,6 +38,8 @@ const ENV = {
   QUOTA_HOLD_MS: '10000',
   TURNSTILE_SECRET_KEY: 'turnstile-secret-no-real',
   IP_HASH_SECRET: 'ip-secret-no-real',
+  LOGO_SIGNING_SECRET: 'logo-signing-secret-no-real',
+  LOGO_TOKEN_TTL_MS: '604800000',
 }
 
 const BOOK = {
@@ -199,7 +202,24 @@ test('a valid output comes back with its metrics', async () => {
   assert.equal(body.tokens_out, 27, 'candidates + thoughts')
   assert.equal(body.tokens_thoughts, 7)
   assert.equal(typeof body.latency_ms, 'number')
-  assert.deepEqual(Object.keys(body).sort(), ['brandbook', 'latency_ms', 'model', 'remaining', 'resetAt', 'tokens_in', 'tokens_out', 'tokens_thoughts'])
+  assert.deepEqual(Object.keys(body).sort(), ['brandbook', 'latency_ms', 'logo_token', 'model', 'remaining', 'resetAt', 'tokens_in', 'tokens_out', 'tokens_thoughts'])
+})
+
+test('W6: the logo_token signs the logo of the brandbook with LOGO_SIGNING_SECRET and expires after LOGO_TOKEN_TTL_MS', async () => {
+  mockGemini(valid())
+  const before = Date.now()
+  const body = await (await generate()).json()
+  const after = Date.now()
+  const [, exp] = body.logo_token.split('.')
+  assert.ok(Number(exp) >= before + 604800000 && Number(exp) <= after + 604800000, exp)
+  const check = (logo, secret = ENV.LOGO_SIGNING_SECRET) => verificarLogo(logo, body.logo_token, secret, after)
+  assert.deepEqual(await check(body.brandbook.logo), { ok: true, logo: LOGO })
+  assert.deepEqual(await check({ ...LOGO, subject: 'a red dragon' }), { ok: false, motivo: 'firma' })
+  assert.deepEqual(await check(LOGO, ENV.IP_HASH_SECRET), { ok: false, motivo: 'firma' })
+  // Another TTL moves the expiry.
+  mockGemini(valid())
+  const short = await (await generate({ ...ENV, LOGO_TOKEN_TTL_MS: '1000' })).json()
+  assert.ok(Number(short.logo_token.split('.')[1]) <= Date.now() + 1000)
 })
 
 test('the request carries the real prompt, schema and settings, and the key only in the header', async () => {
@@ -294,7 +314,7 @@ test('the status check is open and never shows the key', async () => {
   const body = JSON.parse(text)
   assert.equal(body.service, 'afterhours-ai')
   assert.equal(body.keyConfigured, true)
-  assert.deepEqual(body.endpoints, ['/generate', '/quota'])
+  assert.deepEqual(body.endpoints, ['/generate', '/quota', '/logo'])
 
   const noKey = await send(undefined, { path: '/', method: 'GET', env: { ...ENV, GEMINI_API_KEY: ' ' } })
   assert.equal(noKey.headers.get('Access-Control-Allow-Origin'), ORIGIN)

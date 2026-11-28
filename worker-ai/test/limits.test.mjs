@@ -372,3 +372,46 @@ test('an error inside a reservation leaves nothing half done', () => {
   storage.sql.exec = realExec
   assert.deepEqual(ledger.peek(WHO, LIMITS), { remaining: 3, resetAt: null }, 'la reserva se deshizo')
 })
+
+// ─── W6, step 9: two ledgers in the same object ────────────────────────────
+
+test('two ledgers with different prefixes share the storage without touching each other', () => {
+  const time = { now: NOON }
+  const storage = sqliteStorage()
+  const texto = new Ledger(storage, () => time.now)
+  const logo = new Ledger(storage, () => time.now, 'logo_')
+  const logoLimits = { perClient: 1, perIp: 3, globalCalls: 30, callsPerGeneration: 3, holdMs: 120_000 }
+
+  const hold = logo.reserve(WHO, logoLimits)
+  assert.equal(hold.ok, true)
+  logo.settle(hold.holdId, WHO, { valid: true, calls: 2 }, logoLimits)
+  assert.equal(logo.reserve(WHO, logoLimits).code, 'quota_exceeded', 'el logo del día ya se usó')
+  assert.deepEqual(texto.peek(WHO, LIMITS), { remaining: 3, resetAt: null }, 'el de texto no se enteró')
+
+  // node:sqlite gives null-prototype rows: copied to plain objects to compare them.
+  const tables = (sql) => storage.sql.exec(sql).toArray().map((row) => ({ ...row }))
+  assert.equal(tables('SELECT COUNT(*) AS n FROM charges')[0].n, 0)
+  assert.equal(tables('SELECT COUNT(*) AS n FROM logo_charges')[0].n, 1)
+  assert.deepEqual(tables('SELECT day, calls FROM logo_global_calls'), [{ day: '2026-11-03', calls: 2 }])
+  assert.deepEqual(tables('SELECT day, calls FROM global_calls'), [])
+
+  const names = tables("SELECT name FROM sqlite_master WHERE type IN ('table', 'index') AND name NOT LIKE 'sqlite_%' ORDER BY name").map((r) => r.name)
+  assert.deepEqual(names, [
+    'charges',
+    'charges_client',
+    'charges_expiry',
+    'charges_ip',
+    'global_calls',
+    'logo_charges',
+    'logo_charges_client',
+    'logo_charges_expiry',
+    'logo_charges_ip',
+    'logo_global_calls',
+  ])
+})
+
+test('a table prefix outside [a-z_] is refused: it goes into the SQL', () => {
+  for (const prefix of ['logo; DROP TABLE charges; --', 'Logo_', 'logo-', '1_']) {
+    assert.throws(() => new Ledger(sqliteStorage(), () => NOON, prefix), /prefijo/, prefix)
+  }
+})

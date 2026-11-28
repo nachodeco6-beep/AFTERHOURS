@@ -47,7 +47,7 @@ function positiveInt(raw: string | undefined): number | null {
 }
 
 /** Only a plain https URL: no query, no fragment and no user or password, so nothing secret can ride in it. */
-function modalUrl(raw: string | undefined): string | null {
+export function modalUrl(raw: string | undefined): string | null {
   const text = nonEmpty(raw)
   if (text === null || text.includes('?') || text.includes('#')) return null
   let url: URL
@@ -60,9 +60,8 @@ function modalUrl(raw: string | undefined): string | null {
   return text
 }
 
-/** The settings, or null when one is missing or wrong (the /logo endpoint answers that as its own error). */
-export function logoImageSettings(env: LogoImageEnv): LogoImageSettings | null {
-  const settings = {
+function readImageSettings(env: LogoImageEnv) {
+  return {
     modeloSimple: nonEmpty(env.LOGO_MODELO_SIMPLE),
     modeloDetallado: nonEmpty(env.LOGO_MODELO_DETALLADO),
     waiTimeoutMs: positiveInt(env.LOGO_WAI_TIMEOUT_MS),
@@ -70,7 +69,28 @@ export function logoImageSettings(env: LogoImageEnv): LogoImageSettings | null {
     modalKey: nonEmpty(env.MODAL_KEY),
     modalSecret: nonEmpty(env.MODAL_SECRET),
   }
+}
+
+const VARIABLE_DE: Readonly<Record<keyof LogoImageSettings, string>> = {
+  modeloSimple: 'LOGO_MODELO_SIMPLE',
+  modeloDetallado: 'LOGO_MODELO_DETALLADO',
+  waiTimeoutMs: 'LOGO_WAI_TIMEOUT_MS',
+  modalUrl: 'MODAL_GENERAR_URL',
+  modalKey: 'MODAL_KEY',
+  modalSecret: 'MODAL_SECRET',
+}
+
+/** The settings, or null when one is missing or wrong (the /logo endpoint answers that as its own error). */
+export function logoImageSettings(env: LogoImageEnv): LogoImageSettings | null {
+  const settings = readImageSettings(env)
   return Object.values(settings).some((value) => value === null) ? null : (settings as LogoImageSettings)
+}
+
+/** The names of the variables that are missing or wrong, for the missing_config message of /logo. */
+export function logoImageMissing(env: LogoImageEnv): string[] {
+  return Object.entries(readImageSettings(env))
+    .filter(([, value]) => value === null)
+    .map(([key]) => VARIABLE_DE[key as keyof LogoImageSettings])
 }
 
 /** Why the image went to Modal. */
@@ -166,21 +186,25 @@ async function conTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
 
 const isInt = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value)
 
-/** The body is read inside the timeout too: headers can arrive and the body hang. */
-async function postModal(
+/**
+ * One POST to an endpoint of modal-logo/app.py (also /procesar, src/logo.ts). The proxy auth keys go only in the headers.
+ * The body is read inside the timeout too: headers can arrive and the body hang.
+ */
+export async function postModal(
   fetchFn: typeof fetch,
-  settings: LogoImageSettings,
-  prompt: string,
+  url: string,
+  settings: Pick<LogoImageSettings, 'modalKey' | 'modalSecret'>,
+  body: Record<string, string>,
   signal: AbortSignal,
 ): Promise<{ status: number; raw: string }> {
   const aborted = new Promise<never>((_, reject) => {
     signal.addEventListener('abort', () => reject(signal.reason as Error), { once: true })
   })
   const work = (async () => {
-    const res = await fetchFn(settings.modalUrl, {
+    const res = await fetchFn(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Modal-Key': settings.modalKey, 'Modal-Secret': settings.modalSecret },
-      body: JSON.stringify({ prompt }),
+      body: JSON.stringify(body),
       signal,
     })
     return { status: res.status, raw: await res.text() }
@@ -188,7 +212,7 @@ async function postModal(
   return Promise.race([work, aborted])
 }
 
-function parseJson(raw: string): Record<string, unknown> | null {
+export function parseJson(raw: string): Record<string, unknown> | null {
   try {
     const data: unknown = JSON.parse(raw)
     return typeof data === 'object' && data !== null && !Array.isArray(data) ? (data as Record<string, unknown>) : null
@@ -212,7 +236,7 @@ async function generarEnModal(
   const started = Date.now()
   let respuesta: { status: number; raw: string }
   try {
-    respuesta = await postModal(fetchFn, settings, prompt, signal)
+    respuesta = await postModal(fetchFn, settings.modalUrl, settings, { prompt }, signal)
   } catch {
     const resultado = signal.aborted ? 'timeout' : 'red'
     llamadas.push({ backend: 'modal', resultado, status: null, codigo: null, ms: Date.now() - started })
@@ -250,8 +274,20 @@ async function generarEnModal(
   }
 }
 
+/** The Workers AI model for this logo (D9): by `detail`. */
+export const modeloWai = (logo: Pick<LogoPromptInput, 'detail'>, settings: LogoImageSettings): string =>
+  logo.detail === 'detailed' ? settings.modeloDetallado : settings.modeloSimple
+
 /**
- * One grid. At most 1 call to Workers AI and 1 to Modal; the second grid of D28.4 belongs to step 9.
+ * Where the second grid of step 9 may go (D28.4, "same backend" = same model; Santino, 27/11):
+ *   directoAModal  the first grid came from Modal: Workers AI already failed in this logo and is not asked again
+ *   sinModal       Workers AI only: Modal runs another model than the first grid did
+ * Without it, the first grid's route: Workers AI and, if it fails, Modal.
+ */
+export type RutaImagen = { directoAModal: MotivoModal } | { sinModal: true }
+
+/**
+ * One grid. At most 1 call to Workers AI and 1 to Modal; the second grid of D28.4 is step 9's (src/logo.ts).
  * `deadline` is an epoch in ms (the /logo budget); Modal gets whatever is left of it.
  */
 export async function generarImagenLogo(
@@ -259,13 +295,15 @@ export async function generarImagenLogo(
   settings: LogoImageSettings,
   deadline: number,
   deps: ImagenLogoDeps,
+  ruta?: RutaImagen,
 ): Promise<ImagenLogoResult> {
   const { prompt } = buildLogoPrompt(logo)
-  const modelo = logo.detail === 'detailed' ? settings.modeloDetallado : settings.modeloSimple
+  const modelo = modeloWai(logo, settings)
   const llamadas: LlamadaImagen[] = []
 
   const restante = deadline - Date.now()
   if (restante <= 0) return { kind: 'no_disponible', motivo: 'timeout', llamadas }
+  if (ruta && 'directoAModal' in ruta) return generarEnModal(prompt, ruta.directoAModal, settings, deadline, deps.fetch, llamadas)
 
   const started = Date.now()
   let motivo: MotivoModal
@@ -293,5 +331,6 @@ export async function generarImagenLogo(
       motivo = clasificacion.motivo as MotivoModal
     }
   }
+  if (ruta && 'sinModal' in ruta) return { kind: 'no_disponible', motivo, llamadas }
   return generarEnModal(prompt, motivo, settings, deadline, deps.fetch, llamadas)
 }

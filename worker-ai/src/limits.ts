@@ -86,11 +86,18 @@ export class Ledger {
   private readonly storage: LedgerStorage
   private readonly clock: () => number
 
-  constructor(storage: LedgerStorage, clock: () => number) {
+  private readonly prefix: string
+
+  /**
+   * `prefix` names the tables, so several ledgers share one object without touching each other: '' is the text one
+   * (`charges`, `global_calls`, as before W6) and 'logo_' the logo one (W6, step 9).
+   */
+  constructor(storage: LedgerStorage, clock: () => number, prefix = '') {
+    if (!/^[a-z_]*$/.test(prefix)) throw new Error(`Ledger: prefijo de tablas inválido ${JSON.stringify(prefix)}`)
     this.storage = storage
     this.clock = clock
-    const { sql } = storage
-    sql.exec(`CREATE TABLE IF NOT EXISTS charges (
+    this.prefix = prefix
+    this.run(`CREATE TABLE IF NOT EXISTS {charges} (
       id TEXT PRIMARY KEY,
       client_id TEXT NOT NULL,
       ip_key TEXT NOT NULL,
@@ -99,26 +106,30 @@ export class Ledger {
       charged INTEGER NOT NULL,
       expires_at INTEGER NOT NULL
     ) WITHOUT ROWID`)
-    sql.exec('CREATE INDEX IF NOT EXISTS charges_client ON charges(client_id)')
-    sql.exec('CREATE INDEX IF NOT EXISTS charges_ip ON charges(ip_key)')
-    sql.exec('CREATE INDEX IF NOT EXISTS charges_expiry ON charges(expires_at)')
-    sql.exec('CREATE TABLE IF NOT EXISTS global_calls (day TEXT PRIMARY KEY, calls INTEGER NOT NULL) WITHOUT ROWID')
+    this.run('CREATE INDEX IF NOT EXISTS {charges}_client ON {charges}(client_id)')
+    this.run('CREATE INDEX IF NOT EXISTS {charges}_ip ON {charges}(ip_key)')
+    this.run('CREATE INDEX IF NOT EXISTS {charges}_expiry ON {charges}(expires_at)')
+    this.run('CREATE TABLE IF NOT EXISTS {global_calls} (day TEXT PRIMARY KEY, calls INTEGER NOT NULL) WITHOUT ROWID')
+  }
+
+  private sql(query: string): string {
+    return query.replaceAll('{charges}', `${this.prefix}charges`).replaceAll('{global_calls}', `${this.prefix}global_calls`)
   }
 
   private rows<T>(query: string, ...bindings: (string | number)[]): T[] {
-    return this.storage.sql.exec(query, ...bindings).toArray() as T[]
+    return this.storage.sql.exec(this.sql(query), ...bindings).toArray() as T[]
   }
 
   private run(query: string, ...bindings: (string | number)[]): void {
-    this.storage.sql.exec(query, ...bindings)
+    this.storage.sql.exec(this.sql(query), ...bindings)
   }
 
   private callsOn(day: string): number {
-    return this.rows<{ calls: number }>('SELECT calls FROM global_calls WHERE day = ?', day)[0]?.calls ?? 0
+    return this.rows<{ calls: number }>('SELECT calls FROM {global_calls} WHERE day = ?', day)[0]?.calls ?? 0
   }
 
   private assess({ clientId, ipKey }: Who, limits: Limits, now: number) {
-    const active = 'SELECT expires_at, charged FROM charges WHERE expires_at > ? AND'
+    const active = 'SELECT expires_at, charged FROM {charges} WHERE expires_at > ? AND'
     const client = slotTimes(this.rows<SlotRow>(`${active} client_id = ?`, now, clientId), now)
     const ip = slotTimes(this.rows<SlotRow>(`${active} ip_key = ?`, now, ipKey), now)
 
@@ -150,9 +161,9 @@ export class Ledger {
   reserve(who: Who, limits: Limits): Reservation {
     return this.storage.transactionSync(() => {
       const now = this.clock()
-      this.run('DELETE FROM charges WHERE expires_at <= ?', now)
+      this.run('DELETE FROM {charges} WHERE expires_at <= ?', now)
       // Yesterday stays: a hold taken before midnight can still give calls back after it.
-      this.run('DELETE FROM global_calls WHERE day < ?', dayOf(now - DAY_MS))
+      this.run('DELETE FROM {global_calls} WHERE day < ?', dayOf(now - DAY_MS))
 
       const { quota, clientLeft, ipLeft, globalOpen } = this.assess(who, limits, now)
       if (clientLeft === 0 || ipLeft === 0) return { ok: false, code: 'quota_exceeded', quota }
@@ -161,11 +172,11 @@ export class Ledger {
       const holdId = crypto.randomUUID()
       const day = dayOf(now)
       this.run(
-        'INSERT INTO charges (id, client_id, ip_key, day, held_calls, charged, expires_at) VALUES (?, ?, ?, ?, ?, 0, ?)',
+        'INSERT INTO {charges} (id, client_id, ip_key, day, held_calls, charged, expires_at) VALUES (?, ?, ?, ?, ?, 0, ?)',
         holdId, who.clientId, who.ipKey, day, limits.callsPerGeneration, now + limits.holdMs,
       )
       this.run(
-        'INSERT INTO global_calls (day, calls) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET calls = calls + excluded.calls',
+        'INSERT INTO {global_calls} (day, calls) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET calls = calls + excluded.calls',
         day, limits.callsPerGeneration,
       )
       return { ok: true, holdId, quota: this.assess(who, limits, now).quota }
@@ -180,19 +191,19 @@ export class Ledger {
   settle(holdId: string, who: Who, result: { valid: boolean; calls: number }, limits: Limits): Settlement {
     return this.storage.transactionSync(() => {
       const now = this.clock()
-      const hold = this.rows<HoldRow>('SELECT charged, expires_at, day, held_calls FROM charges WHERE id = ?', holdId)[0]
+      const hold = this.rows<HoldRow>('SELECT charged, expires_at, day, held_calls FROM {charges} WHERE id = ?', holdId)[0]
 
       let outcome: Settlement['outcome'] = 'none'
       if (hold && !hold.charged) {
         if (hold.expires_at <= now) {
-          this.run('DELETE FROM charges WHERE id = ?', holdId)
+          this.run('DELETE FROM {charges} WHERE id = ?', holdId)
         } else {
-          this.run('UPDATE global_calls SET calls = calls - ? WHERE day = ?', Math.max(0, hold.held_calls - result.calls), hold.day)
+          this.run('UPDATE {global_calls} SET calls = calls - ? WHERE day = ?', Math.max(0, hold.held_calls - result.calls), hold.day)
           if (result.valid) {
-            this.run('UPDATE charges SET charged = 1, expires_at = ? WHERE id = ?', now + WINDOW_MS, holdId)
+            this.run('UPDATE {charges} SET charged = 1, expires_at = ? WHERE id = ?', now + WINDOW_MS, holdId)
             outcome = 'charged'
           } else {
-            this.run('DELETE FROM charges WHERE id = ?', holdId)
+            this.run('DELETE FROM {charges} WHERE id = ?', holdId)
             outcome = 'released'
           }
         }

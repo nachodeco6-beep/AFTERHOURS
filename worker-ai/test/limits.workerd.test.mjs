@@ -1,12 +1,15 @@
 // Simultaneity on the real thing: the built Worker and the Durable Object with SQLite, running in
 // workerd through Miniflare. In Node these tests would prove little, because the ledger is synchronous.
 // Gemini and siteverify are SIMULATED with outboundService: BOOK is written by hand and is not the
-// output of a model.
+// output of a model. For /logo (W6, step 9), Workers AI is SIMULATED by a second worker that answers `run` by RPC
+// as the `AI` binding, and Modal /procesar by outboundService (test/support/modal.mjs): no image is real.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { after, before, beforeEach, test } from 'node:test'
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare'
+import { firmarLogo } from '../src/logo-token.ts'
 import { LOGO } from './support/logo.mjs'
+import { DH, entregable, GENERAR_URL, MODAL_KEY, MODAL_SECRET, procesado, PROCESAR_URL } from './support/modal.mjs'
 
 const ORIGIN = 'http://localhost:5173'
 const BOOK = {
@@ -67,6 +70,8 @@ function start(bindings) {
             QUOTA_HOLD_MS: '10000',
             TURNSTILE_SECRET_KEY: 'turnstile-secret-no-real',
             IP_HASH_SECRET: 'ip-secret-no-real',
+            LOGO_SIGNING_SECRET: 'logo-signing-secret-no-real',
+            LOGO_TOKEN_TTL_MS: '604800000',
             ...bindings,
           },
         },
@@ -172,4 +177,130 @@ test('the count survives between requests and /quota reads the same object', asy
   const quota = await res.json()
   assert.equal(quota.remaining, 2)
   assert.equal(Date.parse(quota.resetAt) > Date.now() + 23 * 60 * 60 * 1000, true, quota.resetAt)
+})
+
+// ─── W6, step 9: the logo counter on the real object ───────────────────────
+
+const LOGO_SECRET = 'logo-signing-secret-no-real'
+let procesarCalls = 0
+let procesarImages = []
+let unexpected = []
+
+// Workers AI, simulated: a worker of its own whose `run` the main Worker calls by RPC, as it calls the real binding.
+const FAKE_AI = `
+import { WorkerEntrypoint } from 'cloudflare:workers'
+export class FakeAi extends WorkerEntrypoint {
+  async run(model, inputs) {
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    return { image: '/9j/grilla-simulada-en-workerd' }
+  }
+}
+export default { fetch: () => new Response('fake-ai') }
+`
+
+async function logoOutbound(request) {
+  const url = new URL(request.url)
+  if (url.hostname === 'challenges.cloudflare.com') return Response.json({ success: true })
+  // Inside workerd the URL arrives normalized, with the "/" of the root path.
+  if (request.url === new URL(PROCESAR_URL).href) {
+    procesarCalls++
+    procesarImages.push((await request.json()).imagen)
+    return Response.json(procesado([entregable(1, DH[0]), entregable(2, DH[1]), entregable(3, DH[2])]))
+  }
+  unexpected.push(url.hostname)
+  throw new Error(`salida no esperada a ${url.hostname}`)
+}
+
+function startLogo(bindings) {
+  return new Miniflare(
+    convertV4MiniflareOptions({
+      workers: [
+        {
+          name: 'afterhours-ai',
+          modules: true,
+          script,
+          compatibilityDate: '2025-10-01',
+          durableObjects: { LIMITS: { className: 'LimitsDO', useSQLite: true } },
+          serviceBindings: { AI: { name: 'fake-ai', entrypoint: 'FakeAi' } },
+          outboundService: logoOutbound,
+          bindings: {
+            GEMINI_API_KEY: 'gemini-key-no-real',
+            GEMINI_MODEL: 'model-main',
+            ALLOWED_ORIGINS: ORIGIN,
+            AI_TIMEOUT_BUDGET_MS: '3000',
+            AI_ATTEMPT_TIMEOUT_MS: '2000',
+            AI_MIN_ATTEMPT_MS: '5',
+            AI_BACKOFF_BASE_MS: '1',
+            AI_MAX_OUTPUT_TOKENS: '4096',
+            FREE_PER_24H: '3',
+            IP_PER_DAY: '1000',
+            GLOBAL_PER_DAY: '100000',
+            QUOTA_HOLD_MS: '10000',
+            TURNSTILE_SECRET_KEY: 'turnstile-secret-no-real',
+            IP_HASH_SECRET: 'ip-secret-no-real',
+            LOGO_SIGNING_SECRET: LOGO_SECRET,
+            LOGO_TOKEN_TTL_MS: '604800000',
+            LOGO_MODELO_SIMPLE: '@cf/black-forest-labs/flux-1-schnell',
+            LOGO_MODELO_DETALLADO: '@cf/black-forest-labs/flux-1-schnell',
+            LOGO_WAI_TIMEOUT_MS: '2000',
+            MODAL_GENERAR_URL: GENERAR_URL,
+            MODAL_PROCESAR_URL: PROCESAR_URL,
+            MODAL_KEY,
+            MODAL_SECRET,
+            LOGO_MODELO_MODAL: 'black-forest-labs/FLUX.1-schnell',
+            LOGO_MIN_OPCIONES: '3',
+            LOGO_TIMEOUT_BUDGET_MS: '5000',
+            LOGO_PER_24H: '1',
+            LOGO_IP_PER_DAY: '1000',
+            LOGO_GLOBAL_PER_DAY: '100000',
+            LOGO_HOLD_MS: '10000',
+            ...bindings,
+          },
+        },
+        { name: 'fake-ai', modules: true, script: FAKE_AI, compatibilityDate: '2025-10-01' },
+      ],
+    }),
+  )
+}
+
+const askLogo = async (mf, clientId, ip) =>
+  mf.dispatchFetch('http://w.example/logo', {
+    method: 'POST',
+    headers: { Origin: ORIGIN, 'CF-Connecting-IP': ip },
+    body: JSON.stringify({ clientId, turnstileToken: 'token-simulado', logo: LOGO, logo_token: await firmarLogo(LOGO, LOGO_SECRET, Date.now(), 604800000) }),
+  })
+
+test('logo counter on the real object: the second logo of the day is a 429, and of two at once only one passes', async () => {
+  const mf = startLogo({})
+  try {
+    await mf.ready
+    procesarCalls = 0
+    procesarImages = []
+    unexpected = []
+    const client = newClient()
+    const ip = newIp()
+    const first = await askLogo(mf, client, ip)
+    const firstBody = await first.json()
+    assert.equal(first.status, 200, JSON.stringify(firstBody))
+    assert.equal(firstBody.opciones.length, 3)
+    assert.equal(firstBody.remaining, 0)
+    const second = await askLogo(mf, client, ip)
+    assert.equal(second.status, 429)
+    assert.equal((await second.json()).error.code, 'quota_exceeded')
+    assert.equal(procesarCalls, 1, 'el segundo se rechaza sin pedir imagen')
+    assert.deepEqual(procesarImages, ['/9j/grilla-simulada-en-workerd'], 'la imagen salió del Workers AI simulado por RPC')
+    assert.deepEqual(unexpected, [], 'ni Modal /generar ni otra salida')
+
+    procesarCalls = 0
+    const other = newClient()
+    const results = await readAll([askLogo(mf, other, ip), askLogo(mf, other, ip)])
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 429], JSON.stringify(results))
+    assert.equal(procesarCalls, 1)
+
+    // The text attempts of that browser are untouched.
+    const quota = await mf.dispatchFetch(`http://w.example/quota?clientId=${client}`, { headers: { Origin: ORIGIN, 'CF-Connecting-IP': ip } })
+    assert.deepEqual(await quota.json(), { remaining: 3, resetAt: null })
+  } finally {
+    await mf.dispose()
+  }
 })

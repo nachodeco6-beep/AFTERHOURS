@@ -1,6 +1,8 @@
 /**
- * The single Durable Object that holds the ledger (D17), and how the Worker talks to it.
+ * The single Durable Object that holds the ledgers (D17), and how the Worker talks to it.
  * Browser, IP and global limits live in one object so they are checked in one transaction.
+ * Two ledgers in the same object and the same SQLite, each with its own tables: `texto` (/generate, as before W6) and
+ * `logo` (/logo, W6 step 9: its own attempts and a global cap in image calls). One never spends the other's attempts.
  *
  * A plain class with fetch(): extending DurableObject means importing `cloudflare:workers`,
  * which doesn't load in the Node tests. The Worker never holds the object open while it waits
@@ -9,28 +11,39 @@
 import { Ledger } from './limits.ts'
 import type { LedgerStorage, Limits, Quota, Reservation, Settlement, Who } from './limits.ts'
 
-type LimitsMessage =
+export type LedgerName = 'texto' | 'logo'
+
+/** The table prefix of each ledger. The text one keeps the names it had before W6. */
+const PREFIJO: Readonly<Record<LedgerName, string>> = { texto: '', logo: 'logo_' }
+
+type LimitsMessage = { ledger: LedgerName } & (
   | { op: 'peek'; who: Who; limits: Limits }
   | { op: 'reserve'; who: Who; limits: Limits }
   | { op: 'settle'; holdId: string; who: Who; result: { valid: boolean; calls: number }; limits: Limits }
+)
 
 export class LimitsDO {
-  private readonly ledger: Ledger
+  private readonly ledgers: Record<LedgerName, Ledger>
 
   /** The clock is for the tests; the runtime only passes the first two arguments. */
   constructor(state: { storage: LedgerStorage }, _env: unknown, clock: () => number = Date.now) {
-    this.ledger = new Ledger(state.storage, clock)
+    this.ledgers = {
+      texto: new Ledger(state.storage, clock, PREFIJO.texto),
+      logo: new Ledger(state.storage, clock, PREFIJO.logo),
+    }
   }
 
   async fetch(request: Request): Promise<Response> {
     const message = (await request.json()) as LimitsMessage
+    if (!Object.hasOwn(this.ledgers, message.ledger)) return new Response('ledger desconocido', { status: 400 })
+    const ledger = this.ledgers[message.ledger]
     switch (message.op) {
       case 'peek':
-        return Response.json(this.ledger.peek(message.who, message.limits))
+        return Response.json(ledger.peek(message.who, message.limits))
       case 'reserve':
-        return Response.json(this.ledger.reserve(message.who, message.limits))
+        return Response.json(ledger.reserve(message.who, message.limits))
       case 'settle':
-        return Response.json(this.ledger.settle(message.holdId, message.who, message.result, message.limits))
+        return Response.json(ledger.settle(message.holdId, message.who, message.result, message.limits))
     }
   }
 }
@@ -44,10 +57,12 @@ interface LimitsNamespace {
 export class LimitsClient {
   private readonly namespace: LimitsNamespace
   private readonly limits: Limits
+  private readonly ledger: LedgerName
 
-  constructor(namespace: LimitsNamespace, limits: Limits) {
+  constructor(namespace: LimitsNamespace, limits: Limits, ledger: LedgerName = 'texto') {
     this.namespace = namespace
     this.limits = limits
+    this.ledger = ledger
   }
 
   private async post<T>(message: LimitsMessage): Promise<T> {
@@ -58,14 +73,14 @@ export class LimitsClient {
   }
 
   peek(who: Who): Promise<Quota> {
-    return this.post({ op: 'peek', who, limits: this.limits })
+    return this.post({ ledger: this.ledger, op: 'peek', who, limits: this.limits })
   }
 
   reserve(who: Who): Promise<Reservation> {
-    return this.post({ op: 'reserve', who, limits: this.limits })
+    return this.post({ ledger: this.ledger, op: 'reserve', who, limits: this.limits })
   }
 
   settle(holdId: string, who: Who, result: { valid: boolean; calls: number }): Promise<Settlement> {
-    return this.post({ op: 'settle', holdId, who, result, limits: this.limits })
+    return this.post({ ledger: this.ledger, op: 'settle', holdId, who, result, limits: this.limits })
   }
 }

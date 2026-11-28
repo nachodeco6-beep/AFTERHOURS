@@ -4,14 +4,17 @@
  *   POST /generate { concept, clientId, turnstileToken }
  *     -> { brandbook, model, latency_ms, tokens_in, tokens_out, tokens_thoughts, remaining, resetAt }
  *     -> { fuera_de_tema: true, model, ... } if it isn't a brand (D16): the same, without a brandbook
+ *     (with a brandbook it also carries logo_token: the signature of brandbook.logo)
+ *   POST /logo { clientId, turnstileToken, logo, logo_token }
+ *     -> { opciones (1 to 4), backend, grillas, remaining, resetAt } (W6, step 9; the quota is the logo one)
  *   GET /quota?clientId= -> { remaining, resetAt }
  *
- * The secrets live in GEMINI_API_KEY, TURNSTILE_SECRET_KEY and IP_HASH_SECRET. Both endpoints only
- * answer requests whose Origin is listed in ALLOWED_ORIGINS; `/` is an open status check.
+ * The secrets live in GEMINI_API_KEY, TURNSTILE_SECRET_KEY, IP_HASH_SECRET, LOGO_SIGNING_SECRET, MODAL_KEY and
+ * MODAL_SECRET. The endpoints only answer requests whose Origin is listed in ALLOWED_ORIGINS; `/` is an open status check.
  */
 import SCHEMA from '../../shared/ai/brandbook.schema.json'
 import TEMPLATE from '../../shared/ai/brandbook_system_prompt_v4.md'
-import type { AiErrorBody, AiErrorCode, GenerateResponse, QuotaInfo } from '../../shared/types.ts'
+import type { AiErrorBody, AiErrorCode, GenerateResponse, LogoResponse, QuotaInfo } from '../../shared/types.ts'
 import { PALETTES } from '../../src/data/palettes.ts'
 import { TYPE_PAIRS } from '../../src/data/typePairs.ts'
 import { toGeminiSchema } from './gemini.ts'
@@ -19,13 +22,28 @@ import { generate, MAX_CALLS_PER_GENERATION } from './generate.ts'
 import type { Generation, GenerationSettings } from './generate.ts'
 import { ipKey, isClientId } from './identity.ts'
 import { LimitsClient } from './limits-do.ts'
+import type { LedgerName } from './limits-do.ts'
 import type { Limits, Settlement, Who } from './limits.ts'
+import { generarLogo, LOGO_MAX_LLAMADAS_IMAGEN, logoSettings } from './logo.ts'
+import type { LogoEnv, LogoResult } from './logo.ts'
+import { firmarLogo, verificarLogo } from './logo-token.ts'
 import { renderSystemPrompt } from './prompt.ts'
 import { verifyTurnstile } from './turnstile.ts'
 
 export { LimitsDO } from './limits-do.ts'
 
-export interface Env {
+export interface Env extends LogoEnv {
+  /** HMAC of logo_token (W6). Its own secret: not IP_HASH_SECRET */
+  LOGO_SIGNING_SECRET?: string
+  /** How long a logo_token lasts (7 days, PROVISIONAL) */
+  LOGO_TOKEN_TTL_MS?: string
+  /** Valid logos per browser in the rolling window (D6: 1) */
+  LOGO_PER_24H?: string
+  LOGO_IP_PER_DAY?: string
+  /** IMAGE calls per UTC day (Workers AI and Modal /generar, failed ones too). At least LOGO_MAX_LLAMADAS_IMAGEN */
+  LOGO_GLOBAL_PER_DAY?: string
+  /** How long a logo reservation lasts if nobody settles it. More than LOGO_TIMEOUT_BUDGET_MS */
+  LOGO_HOLD_MS?: string
   GEMINI_API_KEY?: string
   GEMINI_MODEL?: string
   GEMINI_FALLBACK_MODEL?: string
@@ -139,34 +157,80 @@ interface LimitsAccess {
   ipSecret: string
 }
 
+type NumericVar = { [K in keyof Env]-?: Env[K] extends string | undefined ? K : never }[keyof Env]
+
+interface LedgerSpec {
+  ledger: LedgerName
+  perClient: NumericVar
+  perIp: NumericVar
+  global: NumericVar
+  hold: NumericVar
+  budget: NumericVar
+  /** The worst case of one request: what a reservation sets aside on the global cap */
+  callsPerGeneration: number
+}
+
+const TEXT_LEDGER: LedgerSpec = {
+  ledger: 'texto',
+  perClient: 'FREE_PER_24H',
+  perIp: 'IP_PER_DAY',
+  global: 'GLOBAL_PER_DAY',
+  hold: 'QUOTA_HOLD_MS',
+  budget: 'AI_TIMEOUT_BUDGET_MS',
+  callsPerGeneration: MAX_CALLS_PER_GENERATION,
+}
+
+/** W6, step 9: its own attempts (D6: 1 logo a day) and a global cap in image calls. */
+const LOGO_LEDGER: LedgerSpec = {
+  ledger: 'logo',
+  perClient: 'LOGO_PER_24H',
+  perIp: 'LOGO_IP_PER_DAY',
+  global: 'LOGO_GLOBAL_PER_DAY',
+  hold: 'LOGO_HOLD_MS',
+  budget: 'LOGO_TIMEOUT_BUDGET_MS',
+  callsPerGeneration: LOGO_MAX_LLAMADAS_IMAGEN,
+}
+
 /**
  * A value that can't work counts as broken, so it is reported instead of failing later: a cap
  * below one generation's worst case would never open, and a hold shorter than the budget would
  * expire while the generation is still running.
  */
-function readLimits(env: Env): LimitsAccess | { missing: string[] } {
-  const perClient = positiveInt(env.FREE_PER_24H)
-  const perIp = positiveInt(env.IP_PER_DAY)
-  const rawGlobal = positiveInt(env.GLOBAL_PER_DAY)
-  const globalCalls = rawGlobal !== null && rawGlobal >= MAX_CALLS_PER_GENERATION ? rawGlobal : null
-  const rawHold = positiveInt(env.QUOTA_HOLD_MS)
-  const holdMs = rawHold !== null && rawHold > (positiveInt(env.AI_TIMEOUT_BUDGET_MS) ?? 0) ? rawHold : null
+function readLedger(env: Env, spec: LedgerSpec): LimitsAccess | { missing: string[] } {
+  const perClient = positiveInt(env[spec.perClient])
+  const perIp = positiveInt(env[spec.perIp])
+  const rawGlobal = positiveInt(env[spec.global])
+  const globalCalls = rawGlobal !== null && rawGlobal >= spec.callsPerGeneration ? rawGlobal : null
+  const rawHold = positiveInt(env[spec.hold])
+  const holdMs = rawHold !== null && rawHold > (positiveInt(env[spec.budget]) ?? 0) ? rawHold : null
   const namespace = env.LIMITS ?? null
   const ipSecret = env.IP_HASH_SECRET?.trim() || null
   if (perClient === null || perIp === null || globalCalls === null || holdMs === null || namespace === null || ipSecret === null) {
     return {
       missing: missingNames([
-        ['FREE_PER_24H', perClient],
-        ['IP_PER_DAY', perIp],
-        ['GLOBAL_PER_DAY', globalCalls],
-        ['QUOTA_HOLD_MS', holdMs],
+        [spec.perClient, perClient],
+        [spec.perIp, perIp],
+        [spec.global, globalCalls],
+        [spec.hold, holdMs],
         ['LIMITS', namespace],
         ['IP_HASH_SECRET', ipSecret],
       ]),
     }
   }
-  const limits: Limits = { perClient, perIp, globalCalls, holdMs, callsPerGeneration: MAX_CALLS_PER_GENERATION }
-  return { client: new LimitsClient(namespace, limits), ipSecret }
+  const limits: Limits = { perClient, perIp, globalCalls, holdMs, callsPerGeneration: spec.callsPerGeneration }
+  return { client: new LimitsClient(namespace, limits, spec.ledger), ipSecret }
+}
+
+const readLimits = (env: Env) => readLedger(env, TEXT_LEDGER)
+
+/** What signs and verifies logo_token (W6, step 9). */
+function readLogoSigning(env: Env): { secret: string; ttlMs: number } | { missing: string[] } {
+  const secret = env.LOGO_SIGNING_SECRET?.trim() || null
+  const ttlMs = positiveInt(env.LOGO_TOKEN_TTL_MS)
+  if (secret === null || ttlMs === null) {
+    return { missing: missingNames([['LOGO_SIGNING_SECRET', secret], ['LOGO_TOKEN_TTL_MS', ttlMs]]) }
+  }
+  return { secret, ttlMs }
 }
 
 // ─── Log ────────────────────────────────────────────────────────────────────
@@ -203,6 +267,28 @@ function logGeneration({ result, rounds, calls }: Generation, totalMs: number, s
   )
 }
 
+/**
+ * One line per /logo request that reached an image backend or /procesar, whatever the outcome (W6, step 9).
+ * Never the concept, the logo (its subject or name), the token, the clientId, the IP, a URL or a key: `llamadas` only
+ * carries backend, model, result, codes and times (src/logo-image.ts and src/logo.ts).
+ */
+function logLogo(resultado: LogoResult, totalMs: number, settlement: Settlement | null): void {
+  console.log(
+    JSON.stringify({
+      event: 'logo',
+      outcome: resultado.kind,
+      backend: 'backend' in resultado ? resultado.backend : null,
+      grillas: 'grillas' in resultado ? resultado.grillas : null,
+      opciones: resultado.kind === 'ok' ? resultado.opciones.length : 0,
+      llamadas_imagen: resultado.llamadasImagen,
+      charged: settlement?.outcome === 'charged',
+      global_calls_today: settlement?.globalCallsToday ?? null,
+      total_ms: totalMs,
+      llamadas: resultado.llamadas,
+    }),
+  )
+}
+
 // ─── Handlers ───────────────────────────────────────────────────────────────
 
 interface GenerateBody {
@@ -212,9 +298,17 @@ interface GenerateBody {
   turnstileToken?: unknown
 }
 
-async function readBody(request: Request): Promise<GenerateBody | null> {
+interface LogoBody {
+  clientId?: unknown
+  turnstileToken?: unknown
+  logo?: unknown
+  logo_token?: unknown
+}
+
+async function readBody<T extends object>(request: Request): Promise<T | null> {
   try {
-    return (await request.json()) as GenerateBody | null
+    const body: unknown = await request.json()
+    return typeof body === 'object' && body !== null ? (body as T) : null
   } catch {
     return null
   }
@@ -257,7 +351,7 @@ async function quotaIfAvailable(client: LimitsClient, who: Who): Promise<QuotaIn
 }
 
 async function handleGenerate(request: Request, env: Env): Promise<Response> {
-  const body = await readBody(request)
+  const body = await readBody<GenerateBody>(request)
   if (!isClientId(body?.clientId)) return fail('invalid_params', 400, CLIENT_ID_MESSAGE)
 
   const apiKey = env.GEMINI_API_KEY?.trim()
@@ -265,11 +359,13 @@ async function handleGenerate(request: Request, env: Env): Promise<Response> {
 
   const settings = readSettings(env, apiKey)
   const access = readLimits(env)
+  const signing = readLogoSigning(env)
   const turnstileSecret = env.TURNSTILE_SECRET_KEY?.trim() || null
-  if ('missing' in settings || 'missing' in access || turnstileSecret === null) {
+  if ('missing' in settings || 'missing' in access || 'missing' in signing || turnstileSecret === null) {
     const missing = [
       ...('missing' in settings ? settings.missing : []),
       ...('missing' in access ? access.missing : []),
+      ...('missing' in signing ? signing.missing : []),
       ...(turnstileSecret === null ? ['TURNSTILE_SECRET_KEY'] : []),
     ]
     return fail('missing_config', 500, `Faltan o no son válidas estas variables del Worker: ${missing.join(', ')}.`)
@@ -324,6 +420,15 @@ async function handleGenerate(request: Request, env: Env): Promise<Response> {
   // still count on the global cap, because settle counts them whatever the result.
   const { result, calls } = generation
   const chargeable = result.ok && 'brandbook' in result.response
+  // Signed before charging: if signing failed, the attempt would be charged with nothing delivered. Only a brandbook
+  // carries a logo, so an off-topic answer has no token.
+  const signed =
+    result.ok && 'brandbook' in result.response
+      ? {
+          ...result.response,
+          logo_token: await firmarLogo(result.response.brandbook.logo, signing.secret, Date.now(), signing.ttlMs),
+        }
+      : null
   let settlement: Settlement | null = null
   try {
     settlement = await client.settle(reservation.holdId, who, { valid: chargeable, calls: calls.length })
@@ -334,7 +439,10 @@ async function handleGenerate(request: Request, env: Env): Promise<Response> {
   const quota = settlement?.quota ?? reservation.quota
 
   if (result.ok) {
-    const response: GenerateResponse = { ...result.response, ...quota }
+    let response: GenerateResponse
+    if ('fuera_de_tema' in result.response) response = { ...result.response, ...quota }
+    else if (signed !== null) response = { ...signed, ...quota }
+    else throw new Error('afterhours-ai: brandbook sin logo_token')
     return json(response)
   }
   if (result.code === 'ai_invalid_output') {
@@ -344,6 +452,88 @@ async function handleGenerate(request: Request, env: Env): Promise<Response> {
     upstreamStatus: result.upstreamStatus,
     quota,
   })
+}
+
+/**
+ * W6, step 9. Order: clientId -> configuration -> the logo's signature (before anything is called: no siteverify, no
+ * ledger, no image) -> Turnstile -> reservation on the logo ledger -> grid(s) and /procesar (src/logo.ts) -> settle.
+ * Only a logo with options spends the attempt (plan_W6.md, question 7); its image calls count on the global cap
+ * whatever the result.
+ */
+async function handleLogo(request: Request, env: Env): Promise<Response> {
+  const body = await readBody<LogoBody>(request)
+  if (!isClientId(body?.clientId)) return fail('invalid_params', 400, CLIENT_ID_MESSAGE)
+
+  const settings = logoSettings(env)
+  const signing = readLogoSigning(env)
+  const access = readLedger(env, LOGO_LEDGER)
+  const turnstileSecret = env.TURNSTILE_SECRET_KEY?.trim() || null
+  const ai = env.AI ?? null
+  if ('missing' in settings || 'missing' in signing || 'missing' in access || turnstileSecret === null || ai === null) {
+    const missing = [
+      ...(ai === null ? ['AI'] : []),
+      ...('missing' in settings ? settings.missing : []),
+      ...('missing' in signing ? signing.missing : []),
+      ...('missing' in access ? access.missing : []),
+      ...(turnstileSecret === null ? ['TURNSTILE_SECRET_KEY'] : []),
+    ]
+    return fail('missing_config', 500, `Faltan o no son válidas estas variables del Worker: ${missing.join(', ')}.`)
+  }
+
+  const verificacion = await verificarLogo(body.logo, body.logo_token, signing.secret, Date.now())
+  if (!verificacion.ok) {
+    console.error(JSON.stringify({ event: 'logo_token_invalid', reason: verificacion.motivo }))
+    return fail('logo_token_invalid', 403, 'Este logo no es el que propuso la IA o ya venció. Generá la propuesta de nuevo.')
+  }
+
+  const { client } = access
+  const who = await whoIsAsking(request, body.clientId, access.ipSecret)
+
+  const captcha = await verifyTurnstile(body.turnstileToken, turnstileSecret, request.headers.get('CF-Connecting-IP'))
+  if (!captcha.ok) {
+    console.error(JSON.stringify({ event: 'captcha_failed', reason: captcha.reason }))
+    return fail('captcha_failed', 403, 'No pudimos verificar que sos una persona. Probá de nuevo.', {
+      quota: await quotaIfAvailable(client, who),
+    })
+  }
+
+  // If the ledger fails this throws, on purpose: without it, no image is asked for.
+  const reservation = await client.reserve(who)
+  if (!reservation.ok) {
+    return reservation.code === 'global_limit'
+      ? fail('global_limit', 429, 'Los logos llegaron a su límite de hoy. El resto de la app sigue funcionando.', { quota: reservation.quota })
+      : fail('quota_exceeded', 429, 'Ya usaste tu logo de hoy. El resto de la app sigue funcionando.', { quota: reservation.quota })
+  }
+
+  const started = Date.now()
+  const resultado = await generarLogo(verificacion.logo, settings, started + settings.budgetMs, {
+    ai,
+    fetch: (input, init) => fetch(input, init),
+  })
+  const totalMs = Date.now() - started
+
+  // Before answering, as in /generate: options never leave without being charged. If settling fails they still go out.
+  let settlement: Settlement | null = null
+  try {
+    settlement = await client.settle(reservation.holdId, who, { valid: resultado.kind === 'ok', calls: resultado.llamadasImagen })
+  } catch (error) {
+    console.error('afterhours-ai: no se pudo cerrar la reserva del logo', error)
+  }
+  logLogo(resultado, totalMs, settlement)
+  const quota = settlement?.quota ?? reservation.quota
+
+  switch (resultado.kind) {
+    case 'ok': {
+      const response: LogoResponse = { opciones: resultado.opciones, backend: resultado.backend, grillas: resultado.grillas, ...quota }
+      return json(response)
+    }
+    case 'sin_opciones':
+      return fail('ai_invalid_output', 502, 'La IA no dio ningún símbolo usable. No se descontó el intento: probá de nuevo.', { quota })
+    case 'no_disponible':
+      return fail('ai_unavailable', 503, 'La IA de imágenes no está disponible en este momento. Probá de nuevo en unos minutos.', { quota })
+    case 'error_pedido':
+      return fail('ai_unavailable', 500, 'Algo falló dentro del Worker.', { quota })
+  }
 }
 
 async function handleQuota(request: Request, url: URL, env: Env): Promise<Response> {
@@ -372,7 +562,7 @@ export default {
         service: 'afterhours-ai',
         ok: true,
         keyConfigured: Boolean(env.GEMINI_API_KEY?.trim()),
-        endpoints: ['/generate', '/quota'],
+        endpoints: ['/generate', '/quota', '/logo'],
       })
       return withCors(status, allowed ? origin : null)
     }
@@ -409,8 +599,10 @@ export default {
         response = request.method === 'POST' ? await handleGenerate(request, env) : fail('method_not_allowed', 405, 'Solo se aceptan pedidos POST.')
       } else if (url.pathname === '/quota') {
         response = request.method === 'GET' ? await handleQuota(request, url, env) : fail('method_not_allowed', 405, 'Solo se aceptan pedidos GET.')
+      } else if (url.pathname === '/logo') {
+        response = request.method === 'POST' ? await handleLogo(request, env) : fail('method_not_allowed', 405, 'Solo se aceptan pedidos POST.')
       } else {
-        response = fail('not_found', 404, 'Esta dirección no existe. Usá /generate o /quota.')
+        response = fail('not_found', 404, 'Esta dirección no existe. Usá /generate, /logo o /quota.')
       }
     } catch (error) {
       console.error('afterhours-ai: error inesperado', error)

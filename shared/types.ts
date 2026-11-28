@@ -161,6 +161,11 @@ interface GenerationMetrics extends QuotaInfo {
 
 export interface GenerateBrandbookResponse extends GenerationMetrics {
   brandbook: GeneratedBrandbook
+  /**
+   * The Worker's signature of brandbook.logo (W6): POST /logo only takes that logo, unchanged, with this token.
+   * `v1.<expiry in ms>.<HMAC>`; it expires after LOGO_TOKEN_TTL_MS (7 days, PROVISIONAL)
+   */
+  logo_token: string
 }
 
 /** The request isn't a brand (D16). Doesn't spend an attempt; `remaining` is unchanged */
@@ -171,8 +176,50 @@ export interface GenerateOffTopicResponse extends GenerationMetrics {
 /** Tell them apart by the key: `'brandbook' in response` */
 export type GenerateResponse = GenerateBrandbookResponse | GenerateOffTopicResponse
 
+export interface LogoRequest {
+  clientId: string
+  /** A new Turnstile token: the one of /generate was already used */
+  turnstileToken: string
+  /** brandbook.logo exactly as /generate answered it */
+  logo: Logo
+  /** The logo_token /generate answered with that logo */
+  logo_token: string
+}
+
+/** The small version of a symbol, thickened for 16 or 32 px (D28.3) */
+export interface LogoSmallVersion {
+  svg: string
+  /** false: even with the cap the stroke stays below 1 px (it is delivered anyway) */
+  llega: boolean
+}
+
+/** One option to choose from. The SVGs are black (#000000): the web recolors them by rewriting the fills */
+export interface LogoOption {
+  /** Which grid it came from (1, or 2 if a second grid was needed, D28.4) */
+  grilla: 1 | 2
+  /** Quadrant of its grid, 1 to 4 */
+  q: number
+  /** dHash of 64 bits in 16 hex digits: the fingerprint (step 13) */
+  dhash: string
+  caso: 'cuadrado' | 'ancho' | 'alto'
+  textura: LogoTexture
+  nodos: number
+  /** The large version, editable (plan_W6.md, section 10) */
+  svg: string
+  chica: { '16': LogoSmallVersion; '32': LogoSmallVersion }
+}
+
+/** What POST /logo answers: 1 to 4 options. remaining and resetAt are the logo quota, not the text one */
+export interface LogoResponse extends QuotaInfo {
+  opciones: LogoOption[]
+  /** The backend of the first grid */
+  backend: 'workers-ai' | 'modal'
+  grillas: 1 | 2
+}
+
 export type AiErrorCode =
   | 'invalid_params'
+  | 'logo_token_invalid'
   | 'origin_not_allowed'
   | 'not_found'
   | 'method_not_allowed'

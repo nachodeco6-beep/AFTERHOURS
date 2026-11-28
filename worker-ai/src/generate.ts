@@ -20,9 +20,9 @@ export interface GenerationSettings extends GeminiSettings {
 
 export type GenerationFailure = 'ai_invalid_output' | 'ai_unavailable'
 
-/** The quota fields are added once the attempt has been settled. */
+/** The quota fields are added once the attempt has been settled, and the logo_token by index.ts. */
 export type GeneratedResponse =
-  | Omit<GenerateBrandbookResponse, 'remaining' | 'resetAt'>
+  | Omit<GenerateBrandbookResponse, 'remaining' | 'resetAt' | 'logo_token'>
   | Omit<GenerateOffTopicResponse, 'remaining' | 'resetAt'>
 
 export type GenerationResult =

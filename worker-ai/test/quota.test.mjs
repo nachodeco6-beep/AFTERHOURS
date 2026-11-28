@@ -74,6 +74,8 @@ beforeEach(() => {
     QUOTA_HOLD_MS: '10000',
     TURNSTILE_SECRET_KEY: TURNSTILE_SECRET,
     IP_HASH_SECRET: IP_SECRET,
+    LOGO_SIGNING_SECRET: 'logo-signing-secret-no-real',
+    LOGO_TOKEN_TTL_MS: '604800000',
     LIMITS: namespace,
   }
   geminiCalls = []

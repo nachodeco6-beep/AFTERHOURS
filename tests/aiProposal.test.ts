@@ -162,6 +162,7 @@ const logo: Logo = {
 
 const proposal: GenerateBrandbookResponse = {
   brandbook: { ...brandbook, logo },
+  logo_token: 'v1.1764000000000.firma-simulada-de-prueba',
   model: 'test-model',
   latency_ms: 10,
   tokens_in: 1,

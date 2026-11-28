@@ -29,6 +29,7 @@ const MESSAGES: Record<AiFailureCode, string> = {
   missing_config: 'Al Worker de IA le falta configuración. Revisá sus variables.',
   ai_invalid_output: 'La IA no logró armar una propuesta válida. Probá de nuevo en un rato.',
   ai_unavailable: 'La IA no está disponible en este momento. El resto de la página sigue andando.',
+  logo_token_invalid: 'Este logo no es el que propuso la IA o ya venció. Generá la propuesta de nuevo.',
   captcha_failed: 'No pudimos verificar que sos una persona. Recargá la página y probá de nuevo.',
   quota_exceeded: 'Usaste tus generaciones de hoy.',
   global_limit: 'La IA llegó a su límite diario. El resto de la página sigue andando.',
