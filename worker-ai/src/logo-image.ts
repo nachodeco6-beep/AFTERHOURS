@@ -48,7 +48,7 @@ const nonEmpty = (raw: string | undefined): string | null => (typeof raw === 'st
 /** setTimeout takes at most 2^31 - 1 ms: above that it fires at once. */
 const MAX_TIMER_MS = 2147483647
 
-function positiveInt(raw: string | undefined): number | null {
+export function positiveInt(raw: string | undefined): number | null {
   if (typeof raw !== 'string' || !/^[1-9]\d*$/.test(raw.trim())) return null
   const value = Number(raw.trim())
   return value <= MAX_TIMER_MS ? value : null

@@ -133,7 +133,10 @@ test('malformed tokens are refused before any HMAC', async () => {
     `v1.${exp}`,
     `${token} `,
     `v1.${exp}.${mac.replace(/^./, '+')}`,
+    // 17 digits: refused by the pattern.
     `v1.99999999999999999.${mac}`,
+    // 16 digits that pass the pattern but are not a safe integer (Number() gives 9007199254740992): only isSafeInteger stops it.
+    `v1.9007199254740993.${mac}`,
   ]
   for (const bad of cases) {
     assert.deepEqual(await verificarLogo(LOGO, bad, SECRET, NOW), { ok: false, motivo: 'token' }, String(bad))

@@ -20,6 +20,7 @@ import {
   logoImageSettings,
   modalUrl,
   parseJson,
+  positiveInt,
   postModal,
   type ImagenLogoDeps,
   type LlamadaImagen,
@@ -33,6 +34,8 @@ export const LOGO_MAX_GRILLAS = 2
 /** The most image calls one logo can make (see above): what a reservation sets aside on LOGO_GLOBAL_PER_DAY. */
 export const LOGO_MAX_LLAMADAS_IMAGEN = 3
 export const LOGO_MAX_OPCIONES = 4
+/** What a reservation of the logo ledger has to outlast LOGO_TIMEOUT_BUDGET_MS by, so it does not expire while a logo is still running. */
+export const LOGO_HOLD_MARGIN_MS = 10000
 /** D28.5, the same as UMBRAL_REPETIDA of modal-logo/afterhours_logo/procesar.py: at this distance or less, the same option. */
 export const UMBRAL_REPETIDA = 5
 
@@ -65,6 +68,8 @@ export interface LogoEnv extends LogoImageEnv {
   MODAL_PROCESAR_URL?: string
   /** Fewer deliverable options than this after the first grid: second grid (D28.4). 1 to 4; PROVISIONAL 3 */
   LOGO_MIN_OPCIONES?: string
+  /** A second grid is only asked for with at least this many ms left of the budget (15000, PROVISIONAL: measure it in step 12b) */
+  LOGO_MIN_SEGUNDA_MS?: string
   /** The whole /logo request, both grids and both /procesar included (90000) */
   LOGO_TIMEOUT_BUDGET_MS?: string
   /** The model FluxSchnell.generar runs (MODEL_ID of modal-logo/app.py) */
@@ -75,12 +80,10 @@ export interface LogoSettings {
   imagen: LogoImageSettings
   procesarUrl: string
   minOpciones: number
+  minSegundaMs: number
   budgetMs: number
   modeloModal: string
 }
-
-const positiveInt = (raw: string | undefined): number | null =>
-  typeof raw === 'string' && /^[1-9]\d*$/.test(raw.trim()) ? Number(raw.trim()) : null
 
 /** The settings, or the names of the variables that are missing or wrong (D9: no defaults). */
 export function logoSettings(env: LogoEnv): LogoSettings | { missing: string[] } {
@@ -88,18 +91,20 @@ export function logoSettings(env: LogoEnv): LogoSettings | { missing: string[] }
   const procesarUrl = modalUrl(env.MODAL_PROCESAR_URL)
   const rawMin = positiveInt(env.LOGO_MIN_OPCIONES)
   const minOpciones = rawMin !== null && rawMin <= LOGO_MAX_OPCIONES ? rawMin : null
+  const minSegundaMs = positiveInt(env.LOGO_MIN_SEGUNDA_MS)
   const budgetMs = positiveInt(env.LOGO_TIMEOUT_BUDGET_MS)
   const modeloModal = env.LOGO_MODELO_MODAL?.trim() || null
-  if (imagen === null || procesarUrl === null || minOpciones === null || budgetMs === null || modeloModal === null) {
+  if (imagen === null || procesarUrl === null || minOpciones === null || minSegundaMs === null || budgetMs === null || modeloModal === null) {
     const checks: [string, unknown][] = [
       ['MODAL_PROCESAR_URL', procesarUrl],
       ['LOGO_MIN_OPCIONES', minOpciones],
+      ['LOGO_MIN_SEGUNDA_MS', minSegundaMs],
       ['LOGO_TIMEOUT_BUDGET_MS', budgetMs],
       ['LOGO_MODELO_MODAL', modeloModal],
     ]
     return { missing: [...logoImageMissing(env), ...checks.filter(([, value]) => value === null).map(([name]) => name)] }
   }
-  return { imagen, procesarUrl, minOpciones, budgetMs, modeloModal }
+  return { imagen, procesarUrl, minOpciones, minSegundaMs, budgetMs, modeloModal }
 }
 
 // ─── /procesar ──────────────────────────────────────────────────────────────
@@ -157,7 +162,10 @@ function leerProcesar(data: Record<string, unknown> | null): Entregable[] | null
   const salida: Entregable[] = []
   for (const opcion of data.opciones) {
     if (!isObject(opcion)) return null
-    if (opcion.descarte !== null) continue
+    // servicio.opcion_publica: `descarte` is null (deliverable) or the reason, a non-empty text. Anything else (missing, false, a
+    // number, an object, an empty text) is an answer that is not what /procesar promises, not an option to skip.
+    if (typeof opcion.descarte === 'string' && opcion.descarte.length > 0) continue
+    if (opcion.descarte !== null) return null
     const leida = entregable(opcion)
     if (leida === null) return null
     salida.push(leida)
@@ -245,7 +253,10 @@ export async function generarLogo(logo: Logo, settings: LogoSettings, deadline: 
 
   const opciones: LogoOption[] = p1.entregables.map((o) => ({ grilla: 1, ...o }))
   let grillas: 1 | 2 = 1
-  if (opciones.length < settings.minOpciones && deadline - Date.now() > 0) {
+  // A malformed request of ours in the second grid is a bug, and it must not come out as "the AI gave nothing usable".
+  let errorPedido = false
+  // Not with a sliver of the budget left: a grid that is cut off before it ends still counts on the image cap (and may be billed).
+  if (opciones.length < settings.minOpciones && deadline - Date.now() >= settings.minSegundaMs) {
     grillas = 2
     const ruta: RutaImagen | undefined =
       g1.backend === 'modal'
@@ -255,8 +266,10 @@ export async function generarLogo(logo: Logo, settings: LogoSettings, deadline: 
           : { sinModal: true }
     const g2 = await generarImagenLogo(logo, settings.imagen, deadline, deps, ruta)
     anotar(2, g2.llamadas)
+    if (g2.kind === 'error_pedido') errorPedido = true
     if (g2.kind === 'ok') {
       const p2 = await procesar(g2.imagen, logo, settings, deadline, deps.fetch, (llamada) => anotar(2, [llamada]))
+      if (p2.kind === 'error_pedido') errorPedido = true
       if (p2.kind === 'ok') {
         // Only the first grid's deliverables are references; /procesar already dropped the repeated ones inside each grid.
         const referencias = opciones.map((o) => o.dhash)
@@ -267,6 +280,8 @@ export async function generarLogo(logo: Logo, settings: LogoSettings, deadline: 
     }
   }
 
-  if (opciones.length === 0) return { kind: 'sin_opciones', backend: g1.backend, grillas, ...traza }
+  if (opciones.length === 0) {
+    return errorPedido ? { kind: 'error_pedido', ...traza } : { kind: 'sin_opciones', backend: g1.backend, grillas, ...traza }
+  }
   return { kind: 'ok', opciones: opciones.slice(0, LOGO_MAX_OPCIONES), backend: g1.backend, grillas, ...traza }
 }

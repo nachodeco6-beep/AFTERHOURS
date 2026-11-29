@@ -53,6 +53,9 @@ LOGO_WAI_TIMEOUT_MS = "10000"
 LOGO_MODELO_MODAL = "black-forest-labs/FLUX.1-schnell"
 # Con menos opciones entregables que esto después de la primera grilla, se pide una segunda (D28.4). De 1 a 4. PROVISIONAL.
 LOGO_MIN_OPCIONES = "3"
+# La segunda grilla solo se pide si quedan al menos tantos ms del presupuesto: una grilla que se corta antes de terminar
+# igual cuenta para el tope de imágenes. PROVISIONAL (15 s): se fija con los tiempos reales de dos grillas en el paso 12b.
+LOGO_MIN_SEGUNDA_MS = "15000"
 # Presupuesto de un pedido de /logo: las dos grillas y los dos /procesar, con un arranque en frío de Modal.
 LOGO_TIMEOUT_BUDGET_MS = "90000"
 # Cuánto vale un logo_token de /generate (7 días). PROVISIONAL.
@@ -65,7 +68,7 @@ LOGO_IP_PER_DAY = "3"
 # LLAMADAS DE IMAGEN por día UTC (Workers AI y Modal /generar, también las fallidas). Cada pedido aparta 3 (el peor
 # caso) y devuelve las que no usó. Mínimo: 3.
 LOGO_GLOBAL_PER_DAY = "30"
-# Cuánto dura una reserva de logo si nadie la cierra. Tiene que ser mayor que LOGO_TIMEOUT_BUDGET_MS.
+# Cuánto dura una reserva de logo si nadie la cierra. Tiene que ser al menos LOGO_TIMEOUT_BUDGET_MS + 10000.
 LOGO_HOLD_MS = "120000"
 
 # Workers AI (D21): el binding no lleva clave. Ojo: con este binding, `wrangler dev` llama a Workers AI de verdad.

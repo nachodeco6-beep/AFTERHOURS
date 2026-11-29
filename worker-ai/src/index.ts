@@ -24,7 +24,7 @@ import { ipKey, isClientId } from './identity.ts'
 import { LimitsClient } from './limits-do.ts'
 import type { LedgerName } from './limits-do.ts'
 import type { Limits, Settlement, Who } from './limits.ts'
-import { generarLogo, LOGO_MAX_LLAMADAS_IMAGEN, logoSettings } from './logo.ts'
+import { generarLogo, LOGO_HOLD_MARGIN_MS, LOGO_MAX_LLAMADAS_IMAGEN, logoSettings } from './logo.ts'
 import type { LogoEnv, LogoResult } from './logo.ts'
 import { firmarLogo, verificarLogo } from './logo-token.ts'
 import { renderSystemPrompt } from './prompt.ts'
@@ -42,7 +42,7 @@ export interface Env extends LogoEnv {
   LOGO_IP_PER_DAY?: string
   /** IMAGE calls per UTC day (Workers AI and Modal /generar, failed ones too). At least LOGO_MAX_LLAMADAS_IMAGEN */
   LOGO_GLOBAL_PER_DAY?: string
-  /** How long a logo reservation lasts if nobody settles it. More than LOGO_TIMEOUT_BUDGET_MS */
+  /** How long a logo reservation lasts if nobody settles it. At least LOGO_TIMEOUT_BUDGET_MS + LOGO_HOLD_MARGIN_MS (10 s) */
   LOGO_HOLD_MS?: string
   GEMINI_API_KEY?: string
   GEMINI_MODEL?: string
@@ -166,6 +166,8 @@ interface LedgerSpec {
   global: NumericVar
   hold: NumericVar
   budget: NumericVar
+  /** How much longer than the budget a reservation has to last, at least: the one at which it would expire mid-request is refused */
+  holdMarginMs: number
   /** The worst case of one request: what a reservation sets aside on the global cap */
   callsPerGeneration: number
 }
@@ -177,6 +179,7 @@ const TEXT_LEDGER: LedgerSpec = {
   global: 'GLOBAL_PER_DAY',
   hold: 'QUOTA_HOLD_MS',
   budget: 'AI_TIMEOUT_BUDGET_MS',
+  holdMarginMs: 1,
   callsPerGeneration: MAX_CALLS_PER_GENERATION,
 }
 
@@ -188,13 +191,15 @@ const LOGO_LEDGER: LedgerSpec = {
   global: 'LOGO_GLOBAL_PER_DAY',
   hold: 'LOGO_HOLD_MS',
   budget: 'LOGO_TIMEOUT_BUDGET_MS',
+  holdMarginMs: LOGO_HOLD_MARGIN_MS,
   callsPerGeneration: LOGO_MAX_LLAMADAS_IMAGEN,
 }
 
 /**
  * A value that can't work counts as broken, so it is reported instead of failing later: a cap
- * below one generation's worst case would never open, and a hold shorter than the budget would
- * expire while the generation is still running.
+ * below one generation's worst case would never open, and a hold shorter than the budget plus its
+ * margin would expire while the generation is still running (the text ledger asks for 1 ms more than
+ * the budget; the logo one, for 10 s).
  */
 function readLedger(env: Env, spec: LedgerSpec): LimitsAccess | { missing: string[] } {
   const perClient = positiveInt(env[spec.perClient])
@@ -202,7 +207,7 @@ function readLedger(env: Env, spec: LedgerSpec): LimitsAccess | { missing: strin
   const rawGlobal = positiveInt(env[spec.global])
   const globalCalls = rawGlobal !== null && rawGlobal >= spec.callsPerGeneration ? rawGlobal : null
   const rawHold = positiveInt(env[spec.hold])
-  const holdMs = rawHold !== null && rawHold > (positiveInt(env[spec.budget]) ?? 0) ? rawHold : null
+  const holdMs = rawHold !== null && rawHold >= (positiveInt(env[spec.budget]) ?? 0) + spec.holdMarginMs ? rawHold : null
   const namespace = env.LIMITS ?? null
   const ipSecret = env.IP_HASH_SECRET?.trim() || null
   if (perClient === null || perIp === null || globalCalls === null || holdMs === null || namespace === null || ipSecret === null) {
@@ -223,9 +228,13 @@ function readLedger(env: Env, spec: LedgerSpec): LimitsAccess | { missing: strin
 
 const readLimits = (env: Env) => readLedger(env, TEXT_LEDGER)
 
-/** What signs and verifies logo_token (W6, step 9). */
+/**
+ * What signs and verifies logo_token (W6, step 9). Its own secret: one equal to IP_HASH_SECRET counts as broken (the same
+ * value loaded twice by mistake), and it is reported by name without ever showing either value.
+ */
 function readLogoSigning(env: Env): { secret: string; ttlMs: number } | { missing: string[] } {
-  const secret = env.LOGO_SIGNING_SECRET?.trim() || null
+  const raw = env.LOGO_SIGNING_SECRET?.trim() || null
+  const secret = raw !== null && raw !== (env.IP_HASH_SECRET?.trim() || null) ? raw : null
   const ttlMs = positiveInt(env.LOGO_TOKEN_TTL_MS)
   if (secret === null || ttlMs === null) {
     return { missing: missingNames([['LOGO_SIGNING_SECRET', secret], ['LOGO_TOKEN_TTL_MS', ttlMs]]) }

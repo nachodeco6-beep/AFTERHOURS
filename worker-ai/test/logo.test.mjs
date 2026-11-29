@@ -40,6 +40,7 @@ const ENV = Object.freeze({
   MODAL_KEY,
   MODAL_SECRET,
   LOGO_MIN_OPCIONES: '3',
+  LOGO_MIN_SEGUNDA_MS: '100',
   LOGO_TIMEOUT_BUDGET_MS: '5000',
   LOGO_MODELO_MODAL: SCHNELL_MODAL,
 })
@@ -143,13 +144,16 @@ test('settings: every variable that is missing or wrong is named', () => {
     'MODAL_SECRET',
     'MODAL_PROCESAR_URL',
     'LOGO_MIN_OPCIONES',
+    'LOGO_MIN_SEGUNDA_MS',
     'LOGO_TIMEOUT_BUDGET_MS',
     'LOGO_MODELO_MODAL',
   ])
   const wrong = {
     MODAL_PROCESAR_URL: ['http://cuenta--procesar.modal.run', `${PROCESAR_URL}?k=1`, `${PROCESAR_URL}#x`, 'https://u:p@x.modal.run', ' '],
     LOGO_MIN_OPCIONES: ['0', '5', '2.5', 'tres', ''],
-    LOGO_TIMEOUT_BUDGET_MS: ['0', '-1', '90s'],
+    LOGO_MIN_SEGUNDA_MS: ['0', '-1', '15s', '2.5', '', '2147483648'],
+    // Over 2^31 - 1 a timer fires at once (the same ceiling as LOGO_WAI_TIMEOUT_MS).
+    LOGO_TIMEOUT_BUDGET_MS: ['0', '-1', '90s', '2147483648', '99999999999999999999'],
     LOGO_MODELO_MODAL: ['', '   '],
   }
   for (const [name, values] of Object.entries(wrong)) {
@@ -159,6 +163,9 @@ test('settings: every variable that is missing or wrong is named', () => {
   }
   assert.equal(settingsDe({ LOGO_MIN_OPCIONES: '4' }).minOpciones, 4)
   assert.equal(settingsDe({ LOGO_MIN_OPCIONES: '1' }).minOpciones, 1)
+  assert.equal(settingsDe({ LOGO_TIMEOUT_BUDGET_MS: '2147483647' }).budgetMs, 2147483647, 'the ceiling itself is valid')
+  assert.equal(settingsDe({ LOGO_MIN_SEGUNDA_MS: '2147483647' }).minSegundaMs, 2147483647)
+  assert.equal(settingsDe({ LOGO_MIN_SEGUNDA_MS: '15000' }).minSegundaMs, 15000)
 })
 
 // ─── One grid ───────────────────────────────────────────────────────────────
@@ -339,6 +346,7 @@ test('first grid: no image is no_disponible, a malformed request of ours is erro
 
 test('first grid: /procesar failing ends the logo; a 400 is ours (error_pedido) and keeps its code', async () => {
   const sinChica = { ...entregable(1, DH[0]), chica: { '16': { svg: '<svg/>', llega: true } } }
+  const { descarte: _quitado, ...sinDescarte } = entregable(1, DH[0])
   const cases = {
     '500': [status(500), 'no_disponible', 'http'],
     '400': [status(400, { error: 'tamano', detalle: 'la grilla mide 512x512' }), 'error_pedido', 'error_pedido'],
@@ -350,6 +358,16 @@ test('first grid: /procesar failing ends the logo; a 400 is ours (error_pedido) 
     'sin svg': [ok(procesado([entregable(1, DH[0], { svg: null })])), 'no_disponible', 'respuesta'],
     'sin chica de 32': [ok(procesado([sinChica])), 'no_disponible', 'respuesta'],
     'q fuera de 1..4': [ok(procesado([entregable(5, DH[0])])), 'no_disponible', 'respuesta'],
+    // `descarte` is null (deliverable) or a non-empty text (dropped): anything else is not what /procesar promises, even if
+    // the rest of the option is a perfect deliverable one.
+    'descarte ausente': [ok(procesado([sinDescarte])), 'no_disponible', 'respuesta'],
+    'descarte false': [ok(procesado([entregable(1, DH[0], { descarte: false })])), 'no_disponible', 'respuesta'],
+    'descarte 0': [ok(procesado([entregable(1, DH[0], { descarte: 0 })])), 'no_disponible', 'respuesta'],
+    'descarte objeto': [ok(procesado([entregable(1, DH[0], { descarte: {} })])), 'no_disponible', 'respuesta'],
+    'descarte texto vacio': [ok(procesado([entregable(1, DH[0], { descarte: '' })])), 'no_disponible', 'respuesta'],
+    'opciones sin campos': [ok({ opciones: [{}, {}, {}, {}] }), 'no_disponible', 'respuesta'],
+    'descarte renombrado': [ok({ opciones: [{ q: 1, motivo_descarte: 'sin_simbolo' }] }), 'no_disponible', 'respuesta'],
+    'una buena y una rota': [ok(procesado([entregable(1, DH[0]), entregable(2, DH[1], { descarte: false })])), 'no_disponible', 'respuesta'],
   }
   for (const [name, [step, kind, resultado]] of Object.entries(cases)) {
     const ai = aiQue(waiOk())
@@ -410,6 +428,79 @@ test('every option of both grids dropped: sin_opciones, with its image calls', a
   assert.equal(result.kind, 'sin_opciones')
   assert.equal(result.grillas, 2)
   assert.equal(result.llamadasImagen, 2)
+})
+
+test('a malformed request of ours in the second grid is error_pedido when no option is left, not sin_opciones', async () => {
+  const nada = [descartada(1, 'sin_simbolo'), descartada(2, 'rechazo_2a1'), descartada(3, 'toca_corte'), descartada(4, 'sobre_tope_nodos')]
+  const pedido5006 = waiError('5006: AiError: Bad input (c7896e83-5a28)')
+  const scenarios = {
+    'wai_pedido en la segunda imagen': [aiQue(waiOk(), pedido5006), modalQue({ procesar: [ok(procesado(nada))] }), 2],
+    '400 de /generar de Modal en la segunda imagen': [
+      aiQue(waiError(NSFW)),
+      modalQue({ generar: [ok(generado()), status(400, { error: 'campo_extra:prompt', detalle: 'x' })], procesar: [ok(procesado(nada))] }),
+      3,
+    ],
+    '400 de /procesar en la segunda grilla': [
+      aiQue(waiOk(), waiOk()),
+      modalQue({ procesar: [ok(procesado(nada)), status(400, { error: 'tamano', detalle: 'la grilla mide 512x512' })] }),
+      2,
+    ],
+  }
+  for (const [name, [ai, fetch, imagenes]] of Object.entries(scenarios)) {
+    const result = await run(ai, fetch)
+    assert.equal(result.kind, 'error_pedido', name)
+    assert.equal(result.llamadasImagen, imagenes, `${name}: las llamadas de imagen se cuentan igual`)
+    assert.equal(new Set(result.llamadas.map((l) => l.grilla)).size, 2, `${name}: hubo segunda grilla`)
+  }
+})
+
+test('a malformed request of ours in the second grid does not hide the first grid: its options are delivered', async () => {
+  const imagen = await run(aiQue(waiOk(), waiError('5006: AiError: Bad input (c7896e83-5a28)')), modalQue({ procesar: [ok(procesado(dos))] }))
+  assert.equal(imagen.kind, 'ok')
+  assert.equal(imagen.grillas, 2)
+  assert.deepEqual(elegidas(imagen), ['1:1', '1:3'])
+
+  const proc = await run(aiQue(waiOk(), waiOk()), modalQue({ procesar: [ok(procesado(dos)), status(400, { error: 'tamano', detalle: 'x' })] }))
+  assert.equal(proc.kind, 'ok')
+  assert.deepEqual(elegidas(proc), ['1:1', '1:3'])
+})
+
+test('a second grid that fails for any other reason still ends as sin_opciones when no option is left', async () => {
+  const nada = [descartada(1, 'sin_simbolo'), descartada(2, 'rechazo_2a1'), descartada(3, 'toca_corte'), descartada(4, 'sobre_tope_nodos')]
+  const result = await run(aiQue(waiOk(), waiError(NSFW)), modalQue({ generar: [status(503)], procesar: [ok(procesado(nada))] }))
+  assert.equal(result.kind, 'sin_opciones')
+  assert.equal(result.grillas, 2)
+})
+
+test('the second grid needs LOGO_MIN_SEGUNDA_MS left: below it the first grid is delivered, at it there is a second grid', async () => {
+  const realNow = Date.now
+  const settings = settingsDe({ LOGO_MIN_SEGUNDA_MS: '1000' })
+  try {
+    for (const [left, grillas] of [[1, 1], [999, 1], [1000, 2], [1001, 2]]) {
+      const deadline = realNow() + 5000
+      const ai = aiQue(waiOk(), waiOk())
+      const fetch = modalQue({
+        procesar: [
+          () => {
+            // The clock jumps once the first /procesar answers, so exactly `left` ms are left for a second grid.
+            Date.now = () => deadline - left
+            return Response.json(procesado(dos))
+          },
+          ok(procesado(cuatroNuevas)),
+        ],
+      })
+      const result = await run(ai, fetch, { deadline, settings })
+      Date.now = realNow
+      assert.equal(result.kind, 'ok', `quedan ${left} ms`)
+      assert.equal(result.grillas, grillas, `quedan ${left} ms`)
+      assert.equal(ai.calls.length, grillas, `quedan ${left} ms: una llamada de imagen por grilla`)
+      assert.equal(result.llamadasImagen, grillas, `quedan ${left} ms`)
+      assert.equal(fetch.procesar().length, grillas, `quedan ${left} ms`)
+      assert.deepEqual(elegidas(result), grillas === 1 ? ['1:1', '1:3'] : ['1:1', '1:3', '2:1', '2:2'], `quedan ${left} ms`)
+    }
+  } finally {
+    Date.now = realNow
+  }
 })
 
 test('no time left after the first grid: no second grid', async () => {

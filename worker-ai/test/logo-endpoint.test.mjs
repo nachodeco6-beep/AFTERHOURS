@@ -98,11 +98,13 @@ beforeEach(() => {
     MODAL_SECRET,
     LOGO_MODELO_MODAL: 'black-forest-labs/FLUX.1-schnell',
     LOGO_MIN_OPCIONES: '3',
+    LOGO_MIN_SEGUNDA_MS: '100',
     LOGO_TIMEOUT_BUDGET_MS: '5000',
     LOGO_PER_24H: '1',
     LOGO_IP_PER_DAY: '10',
     LOGO_GLOBAL_PER_DAY: '300',
-    LOGO_HOLD_MS: '10000',
+    // The budget plus the 10 s of margin the logo ledger asks for.
+    LOGO_HOLD_MS: '15000',
   }
   siteverify = []
   siteverifyStep = () => Response.json({ success: true })
@@ -338,6 +340,32 @@ test('no image is a 503 and a malformed request of ours a 500; neither spends th
   assert.equal(generar.length, 1, 'el 5006 no va a Modal')
 })
 
+const WAI_5006 = () => {
+  throw new Error('5006: AiError: Bad input (c7896e83)')
+}
+
+test('a malformed request of ours in the second grid, with no option left, is a 500: no attempt spent, both image calls counted', async () => {
+  aiSteps = [() => ({ image: IMAGEN_WAI }), WAI_5006]
+  procesarSteps = [() => Response.json(procesado(NADA))]
+  const body = await assertError(await askLogo(), 500, 'ai_unavailable')
+  assert.equal(body.remaining, 1)
+  assert.equal(logoCalls(), 2)
+  assert.equal(generar.length, 0, 'el 5006 no va a Modal')
+  assert.equal(rows('SELECT COUNT(*) AS n FROM logo_charges')[0].n, 0)
+  assert.deepEqual(logoLogs().map((line) => line.outcome), ['error_pedido'])
+})
+
+test('a malformed request of ours in the second grid does not hide the options of the first one', async () => {
+  aiSteps = [() => ({ image: IMAGEN_WAI }), WAI_5006]
+  procesarSteps = [() => Response.json(procesado([entregable(1, DH[0]), entregable(3, DH[1])]))]
+  const res = await askLogo()
+  assert.equal(res.status, 200)
+  const body = await res.json()
+  assert.deepEqual(body.opciones.map((o) => o.q), [1, 3])
+  assert.equal(body.grillas, 2)
+  assert.equal(body.remaining, 0, 'it has options: the attempt is spent')
+})
+
 // ─── Configuration ──────────────────────────────────────────────────────────
 
 test('missing or useless logo settings are reported by name, without calling anything', async () => {
@@ -345,11 +373,14 @@ test('missing or useless logo settings are reported by name, without calling any
     LOGO_SIGNING_SECRET: [' '],
     LOGO_TOKEN_TTL_MS: ['0', 'siete días'],
     LOGO_GLOBAL_PER_DAY: ['2', '0'],
-    LOGO_HOLD_MS: ['5000', '4999'],
+    // The budget is 5000: the hold has to outlast it by 10 s at least (15000).
+    LOGO_HOLD_MS: ['14999', '10000', '5001', '5000', '4999'],
     LOGO_PER_24H: ['0'],
     LOGO_IP_PER_DAY: [''],
     MODAL_PROCESAR_URL: ['http://cuenta--procesar.modal.run'],
     LOGO_MIN_OPCIONES: ['5'],
+    LOGO_MIN_SEGUNDA_MS: ['0', '15s', undefined],
+    LOGO_TIMEOUT_BUDGET_MS: ['2147483648'],
     LOGO_MODELO_MODAL: [''],
     MODAL_SECRET: [undefined],
   }
@@ -365,6 +396,54 @@ test('missing or useless logo settings are reported by name, without calling any
   assert.equal(siteverify.length + doCalls + ai.calls.length + generar.length + procesar.length, 0)
 })
 
+test('the logo hold has to outlast the budget by 10 s: the limit is inclusive, whatever the budget is', async () => {
+  for (const [budget, hold, expected] of [
+    ['5000', '15000', 200],
+    ['5000', '14999', 500],
+    ['6000', '16000', 200],
+    ['6000', '15999', 500],
+    ['6000', '15000', 500],
+  ]) {
+    oneGrid()
+    const res = await askLogo({ clientId: crypto.randomUUID() }, { useEnv: { ...env, LOGO_TIMEOUT_BUDGET_MS: budget, LOGO_HOLD_MS: hold } })
+    assert.equal(res.status, expected, `presupuesto ${budget}, reserva ${hold}`)
+    if (expected === 500) assert.match((await res.json()).error.message, /\bLOGO_HOLD_MS\b/, `presupuesto ${budget}, reserva ${hold}`)
+  }
+})
+
+test('the text ledger keeps its own rule: a hold one millisecond over the budget is enough', async () => {
+  const useEnv = { ...env, AI_TIMEOUT_BUDGET_MS: '3000', QUOTA_HOLD_MS: '3001' }
+  assert.equal((await call('/quota?clientId=' + CLIENT, { method: 'GET', useEnv })).status, 200)
+  for (const hold of ['3000', '2999']) {
+    const res = await call('/quota?clientId=' + CLIENT, { method: 'GET', useEnv: { ...useEnv, QUOTA_HOLD_MS: hold } })
+    assert.equal(res.status, 500, hold)
+    assert.match((await res.json()).error.message, /\bQUOTA_HOLD_MS\b/)
+  }
+})
+
+test('LOGO_SIGNING_SECRET equal to IP_HASH_SECRET is a missing_config, on /logo and on /generate', async () => {
+  // [LOGO_SIGNING_SECRET, IP_HASH_SECRET]: the same text, with and without spaces around either one.
+  for (const [value, ipHash] of [[IP_SECRET, IP_SECRET], [` ${IP_SECRET}  `, IP_SECRET], [IP_SECRET, `  ${IP_SECRET} `]]) {
+    const useEnv = { ...env, LOGO_SIGNING_SECRET: value, IP_HASH_SECRET: ipHash }
+    // Signed with the same secret on purpose: without the rule this logo would go through.
+    oneGrid()
+    const logo = await askLogo({ logo_token: await validToken(LOGO, { secret: IP_SECRET }) }, { useEnv })
+    const logoBody = await assertError(logo, 500, 'missing_config')
+    assert.match(logoBody.error.message, /\bLOGO_SIGNING_SECRET\b/)
+    assert.ok(!JSON.stringify(logoBody).includes(IP_SECRET), 'the answer never carries the secret')
+
+    const generate = await call('/generate', { body: { concept: CONCEPT, clientId: CLIENT, turnstileToken: TURNSTILE }, useEnv })
+    const generateBody = await assertError(generate, 500, 'missing_config')
+    assert.match(generateBody.error.message, /\bLOGO_SIGNING_SECRET\b/)
+    assert.ok(!JSON.stringify(generateBody).includes(IP_SECRET))
+  }
+  assert.equal(siteverify.length + doCalls + ai.calls.length + generar.length + procesar.length + gemini.length, 0)
+  assert.equal(errors.length + logs.length, 0, 'nothing is logged about a refused configuration')
+  // And two different secrets (the usual case) work.
+  oneGrid()
+  assert.equal((await askLogo()).status, 200)
+})
+
 test('/generate needs LOGO_SIGNING_SECRET and LOGO_TOKEN_TTL_MS too', async () => {
   for (const name of ['LOGO_SIGNING_SECRET', 'LOGO_TOKEN_TTL_MS']) {
     const res = await call('/generate', { body: { concept: CONCEPT, clientId: CLIENT, turnstileToken: TURNSTILE }, useEnv: { ...env, [name]: '' } })
@@ -376,27 +455,144 @@ test('/generate needs LOGO_SIGNING_SECRET and LOGO_TOKEN_TTL_MS too', async () =
 
 // ─── Log ────────────────────────────────────────────────────────────────────
 
-test('one log line per logo, without the concept, the logo, the token, the clientId, the IP, a URL, a key or an SVG', async () => {
-  aiSteps = [() => {
-    throw new Error(NSFW)
-  }]
-  generarSteps = [() => Response.json(generado()), () => Response.json(generado())]
-  procesarSteps = [() => Response.json(procesado([entregable(1, DH[0])])), () => Response.json(procesado(TRES))]
-  const token = await validToken()
-  const res = await askLogo({ logo_token: token })
-  assert.equal(res.status, 200)
-  const [line, ...rest] = logoLogs()
-  assert.equal(rest.length, 0)
-  assert.equal(line.outcome, 'ok')
-  assert.equal(line.backend, 'modal')
-  assert.equal(line.grillas, 2)
-  assert.equal(line.opciones, 3)
-  assert.equal(line.llamadas_imagen, 3)
-  assert.equal(line.charged, true)
-  assert.equal(line.global_calls_today, 3)
-  assert.equal(line.llamadas.length, 5)
-  const text = logs.join('\n') + errors.join('\n')
-  for (const secret of [CONCEPT, LOGO.subject, LOGO.brand_name, LOGO.tagline, token, CLIENT, IP, GENERAR_URL, PROCESAR_URL, MODAL_KEY, MODAL_SECRET, LOGO_SECRET, '<svg']) {
-    assert.ok(!text.includes(secret), `el log incluye ${secret}`)
-  }
+/**
+ * What no log line may carry, whatever the outcome. Every one of these goes INTO the request of /logo or into what the Worker
+ * sends on (the concept is not here: /logo never receives it). assertLogsClean shows each one entering, scenario by scenario,
+ * so a sentinel that never reaches the Worker fails the test instead of passing by construction.
+ */
+const sentinelsOf = (token) => ({
+  subject: LOGO.subject,
+  brand_name: LOGO.brand_name,
+  tagline: LOGO.tagline,
+  texto_sello: LOGO.texto_sello,
+  style: LOGO.style,
+  logo_token: token,
+  clientId: CLIENT,
+  ip: IP,
+  turnstileToken: TURNSTILE,
+  generar_url: GENERAR_URL,
+  procesar_url: PROCESAR_URL,
+  modal_key: MODAL_KEY,
+  modal_secret: MODAL_SECRET,
+  logo_secret: LOGO_SECRET,
+  ip_secret: IP_SECRET,
+  svg: '<svg',
 })
+
+/** `reached`: how far the request got. For each stage, the sentinel is shown going in where the Worker takes it. */
+function assertLogsClean(token, reached) {
+  const sentinels = sentinelsOf(token)
+  const request = JSON.stringify({ clientId: CLIENT, turnstileToken: TURNSTILE, logo: LOGO, logo_token: token })
+  for (const field of ['subject', 'brand_name', 'tagline', 'texto_sello', 'style', 'logo_token', 'clientId', 'turnstileToken']) {
+    assert.ok(request.includes(sentinels[field]), `${field} no entra al pedido`)
+  }
+  if (reached.turnstile) {
+    const form = siteverify.at(-1)
+    assert.equal(form.get('response'), TURNSTILE, 'el token de Turnstile llegó a siteverify')
+    assert.equal(form.get('remoteip'), IP, 'la IP llegó a siteverify')
+  }
+  if (reached.ai) {
+    const sent = JSON.stringify(ai.calls)
+    assert.ok(sent.includes(LOGO.subject) && sent.includes(LOGO.style), 'el prompt de Workers AI lleva subject y style')
+  }
+  for (const [name, calls] of [['generar', generar], ['procesar', procesar]]) {
+    if (!reached[name]) continue
+    assert.ok(calls.length > 0, `hubo una llamada a ${name}`)
+    assert.equal(calls[0].headers.get('Modal-Key'), MODAL_KEY, `${name}: la clave va en la cabecera`)
+    assert.equal(calls[0].headers.get('Modal-Secret'), MODAL_SECRET, `${name}: el secreto va en la cabecera`)
+  }
+  if (reached.generar) assert.ok(JSON.stringify(generar[0].body).includes(LOGO.subject), 'el prompt de /generar lleva el subject')
+
+  const text = `${logs.join('\n')}\n${errors.join('\n')}`
+  for (const [name, value] of Object.entries(sentinels)) {
+    assert.ok(!text.includes(value), `el log incluye ${name}: ${value}`)
+  }
+}
+
+const throwNsfw = () => {
+  throw new Error(NSFW)
+}
+
+const LOG_SCENARIOS = {
+  '200, second grid at Modal': async () => {
+    aiSteps = [throwNsfw]
+    generarSteps = [() => Response.json(generado()), () => Response.json(generado())]
+    procesarSteps = [() => Response.json(procesado([entregable(1, DH[0])])), () => Response.json(procesado(TRES))]
+    const token = await validToken()
+    const res = await askLogo({ logo_token: token })
+    assert.equal(res.status, 200)
+    const [line, ...rest] = logoLogs()
+    assert.equal(rest.length, 0)
+    assert.equal(line.outcome, 'ok')
+    assert.equal(line.backend, 'modal')
+    assert.equal(line.grillas, 2)
+    assert.equal(line.opciones, 3)
+    assert.equal(line.llamadas_imagen, 3)
+    assert.equal(line.charged, true)
+    assert.equal(line.global_calls_today, 3)
+    assert.equal(line.llamadas.length, 5)
+    return { token, reached: { turnstile: true, ai: true, generar: true, procesar: true } }
+  },
+  '403, logo_token refused': async () => {
+    const token = `${await validToken()}x`
+    await assertError(await askLogo({ logo_token: token }), 403, 'logo_token_invalid')
+    assert.equal(logoLogs().length, 0)
+    assert.equal(errors.length, 1, 'one line: the reason')
+    return { token, reached: {} }
+  },
+  '403, Turnstile refused': async () => {
+    siteverifyStep = () => Response.json({ success: false, 'error-codes': ['invalid-input-response'] })
+    const token = await validToken()
+    await assertError(await askLogo({ logo_token: token }), 403, 'captcha_failed')
+    assert.equal(logoLogs().length, 0)
+    assert.equal(errors.length, 1, 'one line: the reason')
+    return { token, reached: { turnstile: true } }
+  },
+  '429, no attempts left': async () => {
+    oneGrid()
+    const token = await validToken()
+    assert.equal((await askLogo({ logo_token: token })).status, 200)
+    await assertError(await askLogo({ logo_token: token }), 429, 'quota_exceeded')
+    assert.equal(logoLogs().length, 1, 'only the first logo reached an image')
+    return { token, reached: { turnstile: true, ai: true, procesar: true } }
+  },
+  '429, global cap': async () => {
+    env.LOGO_GLOBAL_PER_DAY = '3'
+    oneGrid()
+    const token = await validToken()
+    assert.equal((await askLogo({ logo_token: token })).status, 200)
+    await assertError(await askLogo({ logo_token: token, clientId: OTHER }), 429, 'global_limit')
+    assert.equal(logoLogs().length, 1, 'only the first logo reached an image')
+    return { token, reached: { turnstile: true, ai: true, procesar: true } }
+  },
+  '502, no option in any grid': async () => {
+    aiSteps = [() => ({ image: IMAGEN_WAI }), () => ({ image: IMAGEN_WAI })]
+    procesarSteps = [() => Response.json(procesado(NADA)), () => Response.json(procesado(NADA))]
+    const token = await validToken()
+    await assertError(await askLogo({ logo_token: token }), 502, 'ai_invalid_output')
+    assert.equal(logoLogs()[0].outcome, 'sin_opciones')
+    return { token, reached: { turnstile: true, ai: true, procesar: true } }
+  },
+  '503, no image': async () => {
+    aiSteps = [throwNsfw]
+    generarSteps = [() => Response.json({ error: 'interno' }, { status: 500 })]
+    const token = await validToken()
+    await assertError(await askLogo({ logo_token: token }), 503, 'ai_unavailable')
+    assert.equal(logoLogs()[0].outcome, 'no_disponible')
+    return { token, reached: { turnstile: true, ai: true, generar: true } }
+  },
+  '500, malformed request of ours': async () => {
+    aiSteps = [WAI_5006]
+    const token = await validToken()
+    await assertError(await askLogo({ logo_token: token }), 500, 'ai_unavailable')
+    assert.equal(logoLogs()[0].outcome, 'error_pedido')
+    return { token, reached: { turnstile: true, ai: true } }
+  },
+}
+
+for (const [name, scenario] of Object.entries(LOG_SCENARIOS)) {
+  test(`log, ${name}: nothing of the request or the configuration reaches it`, async () => {
+    const { token, reached } = await scenario()
+    assertLogsClean(token, reached)
+  })
+}
