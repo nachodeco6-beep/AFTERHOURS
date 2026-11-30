@@ -32,3 +32,6 @@ dist-ssr
 .env.*
 !.env.example
 !.env.production
+
+# Python
+__pycache__/
