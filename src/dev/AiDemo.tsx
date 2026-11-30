@@ -4,6 +4,7 @@
  * alone, so none of this reaches production; tsc still checks it.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useAiLogo } from '../hooks/useAiLogo'
 import { useAiProposal } from '../hooks/useAiProposal'
 import { useBoardData } from '../hooks/useBoardData'
 import { useStudio, DEFAULT_INCLUDE } from '../hooks/useStudio'
@@ -13,6 +14,10 @@ import { pairById } from '../lib/pairing'
 import { MIN_SELECTION } from '../lib/select'
 import { parseTags } from '../lib/tags'
 import { createTokenSource, TurnstileError, type TokenSource } from '../lib/turnstile'
+
+const PALETAS_DEMO = PALETTES.slice(0, 6)
+
+const svgSrc = (svg: string) => `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
 
 const Swatches = ({ colors }: { colors: string[] }) => (
   <span>
@@ -38,6 +43,11 @@ export function AiDemo() {
   }, [])
 
   const ai = useAiProposal(data.autoPalette?.colors ?? null, getToken)
+  const logo = useAiLogo(getToken)
+  // the palette the logo is painted with: the board's active one, or a catalogue one picked here to see it recolor
+  const [paletaDemo, setPaletaDemo] = useState('')
+  const coloresLogo = PALETAS_DEMO.find((p) => p.id === paletaDemo)?.colors.slice() ?? data.palette?.colors ?? null
+  const vistaLogo = coloresLogo ? logo.vista(coloresLogo) : null
 
   const [concept, setConcept] = useState('')
   const [idea, setIdea] = useState('')
@@ -170,11 +180,61 @@ export function AiDemo() {
         </section>
       )}
 
-      <h2>5 · Guardados</h2>
+      <h2>5 · Logo (paso 12, sin diseño)</h2>
+      <p>
+        Estado: <strong>{logo.estado.status}</strong>
+        {logo.estado.status === 'error' && <> · código: {logo.estado.code}</>}
+        {logo.estado.status === 'sin-intentos' && <> · motivo: {logo.estado.reason} · vuelve: {logo.estado.resetAt ?? '—'}</>}
+        {' '}· marca: {logo.marca ?? '— (aplicá una propuesta de la IA primero)'} · puede pedir: {String(logo.puedePedir)}
+        {logo.motivo && <> ({logo.motivo})</>} · cupo de logos:{' '}
+        {logo.cupo ? `${logo.cupo.remaining} · vuelve ${logo.cupo.resetAt ?? '—'}` : 'se sabe con la primera respuesta'}
+      </p>
+      <button type="button" onClick={() => void logo.pedir()} disabled={!logo.available || !logo.puedePedir}>
+        Pedir logo
+      </button>
+      {logo.opciones.length > 0 && (
+        <ul>
+          {logo.opciones.map((o, i) => (
+            <li key={o.dhash}>
+              <img alt={`opción ${i + 1}`} width={64} height={64} src={svgSrc(o.svg)} /> {o.caso} · {o.nodos} nodos · {o.dhash}{' '}
+              <button type="button" onClick={() => logo.elegir(i)}>
+                Elegir
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {logo.elegida && (
+        <p>
+          Elegida: {logo.elegida.dhash} · pintar con:{' '}
+          <select aria-label="Paleta del logo" value={paletaDemo} onChange={(e) => setPaletaDemo(e.target.value)}>
+            <option value="">la del tablero</option>
+            {PALETAS_DEMO.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </p>
+      )}
+      {vistaLogo && coloresLogo && (
+        <p>
+          <span style={{ display: 'inline-block', background: vistaLogo.fondo, padding: 12 }}>
+            <img alt="logo recoloreado" width={96} height={96} src={svgSrc(vistaLogo.grande)} />{' '}
+            <img alt="16 px" width={16} src={svgSrc(vistaLogo.chica['16'])} /> <img alt="32 px" width={32} src={svgSrc(vistaLogo.chica['32'])} />
+          </span>{' '}
+          color {vistaLogo.color} sobre {vistaLogo.fondo} · contraste {vistaLogo.contraste.toFixed(2)} (recolorear no pide nada){' '}
+          <button type="button" onClick={() => logo.descargar(coloresLogo)}>
+            Descargar SVG
+          </button>
+        </p>
+      )}
+
+      <h2>6 · Guardados</h2>
       <ul>
         {saved.map((r) => (
           <li key={r.id}>
-            «{r.title}» · origen {r.paletteOrigin} · {r.ai ? `con IA (${r.ai.palette_id})` : 'sin IA'}{' '}
+            «{r.title}» · origen {r.paletteOrigin} · {r.ai ? `con IA (${r.ai.palette_id})` : 'sin IA'} · {r.logo?.elegida ? 'con logo elegido' : r.logo ? 'logo sin elegir' : 'sin logo'}{' '}
             <button type="button" onClick={() => studio.openSaved(r.id)}>
               Reabrir
             </button>
