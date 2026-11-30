@@ -42,11 +42,13 @@ from . import fuentes as F
 from .pedidos import ErrorPedido, campos_exactos, leer_json
 
 CAMPOS_NOMBRE = ("par", "texto", "tratamiento")
+OPCIONALES_NOMBRE = ("rol",)
 MAX_CUERPO_NOMBRE = 4096
 MAX_TEXTO = 40   # como logo.brand_name en el schema
 UNIDADES_EM = 1000
 ESPACIADO_EM = {"ajustado": -0.02, "normal": 0.0, "amplio": 0.12}   # V5-N, PROVISIONAL
 CAJAS = ("mayusculas", "minusculas", "titulo")
+COMO_VIENE = "como_viene"   # rol "texto" sin tratamiento: el texto tal cual y espaciado normal (plan_W6.md, seccion 13)
 SIN_LIGADURAS = ("liga", "clig", "dlig", "hlig")
 SEPARADORES = re.compile(r"([\s-]+)")   # espacio Unicode (incluye el duro) y guion: separan palabras en Titulo
 FILL_RULE = "nonzero"
@@ -64,12 +66,19 @@ def partes_tratamiento(tratamiento):
     return caja, ESPACIADO_EM[espaciado]
 
 
-def titulo(texto):
+def titulo(texto, minusculas_en_medio=()):
+    """Titlecase por palabra. `minusculas_en_medio` (manifiesto.json, regla_titulo; PROVISIONAL hasta Nacho): palabras
+    que, si no son la primera, quedan en minusculas ("Quique y Gaspar"). Vacia = toda palabra con su mayuscula."""
+    menores = {m.lower() for m in minusculas_en_medio}
     # la ß no tiene mayuscula de una letra (upper() da SS): no cuenta como minuscula para "todo en mayusculas"
     sin_eszett = texto.replace("ß", "")
     todo_mayusculas = sin_eszett == sin_eszett.upper() and texto != texto.lower()
 
-    def palabra(p):
+    primera = next((i for i, p in enumerate(SEPARADORES.split(texto)) if i % 2 == 0 and p), None)
+
+    def palabra(p, k):
+        if k != primera and p.lower() in menores:
+            return p.lower()
         for i, c in enumerate(p):
             if c.isalpha():
                 resto = p[i + 1:]
@@ -77,16 +86,18 @@ def titulo(texto):
         return p
 
     # split con grupo: [palabra, separador, palabra, ...]; los separadores quedan tal cual
-    return "".join(palabra(p) if i % 2 == 0 else p for i, p in enumerate(SEPARADORES.split(texto)))
+    return "".join(palabra(p, i) if i % 2 == 0 else p for i, p in enumerate(SEPARADORES.split(texto)))
 
 
-def aplicar_caja(texto, caja):
+def aplicar_caja(texto, caja, minusculas_en_medio=()):
+    if caja == COMO_VIENE:
+        return texto
     if caja == "mayusculas":
         return texto.upper()
     if caja == "minusculas":
         return texto.lower()
     if caja == "titulo":
-        return titulo(texto)
+        return titulo(texto, minusculas_en_medio)
     raise ValueError(f"caja desconocida: {caja!r}")
 
 
@@ -103,21 +114,50 @@ def leer_texto(valor):
     return texto
 
 
+def leer_rol(obj):
+    """El rol del pedido; None si no vino (cuenta como "titular" y la respuesta no lleva `rol`, como hasta el paso 12b).
+    Un valor que no es texto o que no es uno de F.ROLES es 400."""
+    if "rol" not in obj:
+        return None
+    if not isinstance(obj["rol"], str):
+        raise ErrorPedido("tipo:rol", f"rol tiene que ser texto, llego {type(obj['rol']).__name__}")
+    if obj["rol"] not in F.ROLES:
+        raise ErrorPedido("rol", f"rol desconocido {obj['rol']!r} (se esperaba uno de {list(F.ROLES)})")
+    return obj["rol"]
+
+
 def leer_nombre(obj, manifiesto):
-    """{"par", "texto", "tratamiento"} -> (par, clave, corte, texto, tratamiento)."""
-    campos_exactos(obj, CAMPOS_NOMBRE)
+    """{"par", "texto", "tratamiento", "rol"?} -> (par, clave, corte, texto, tratamiento, rol). `rol` "titular" (o sin
+    rol) pide el tratamiento; con "texto" el tratamiento es opcional y, sin el, la caja es "como viene"
+    (tratamiento None)."""
+    rol = leer_rol(obj)
+    requeridos = CAMPOS_NOMBRE[:2] if rol == "texto" else CAMPOS_NOMBRE
+    campos_exactos(obj, requeridos, tuple(c for c in (*CAMPOS_NOMBRE, *OPCIONALES_NOMBRE) if c not in requeridos))
     if not isinstance(obj["par"], int) or isinstance(obj["par"], bool):
         raise ErrorPedido("tipo:par", f"par tiene que ser un entero, llego {type(obj['par']).__name__}")
+    tratamiento = obj.get("tratamiento")
     for campo in ("texto", "tratamiento"):
-        if not isinstance(obj[campo], str):
+        if campo in obj and not isinstance(obj[campo], str):
             raise ErrorPedido(f"tipo:{campo}", f"{campo} tiene que ser texto, llego {type(obj[campo]).__name__}")
-    hallado = F.corte_de_par(manifiesto, obj["par"])
+    hallado = F.corte_de_par(manifiesto, obj["par"], rol or "titular")
     if hallado is None:
         raise ErrorPedido("par", f"el par {obj['par']} no esta en el catalogo")
-    if obj["tratamiento"] not in E.TRATAMIENTOS:
-        raise ErrorPedido("tratamiento", f"tratamiento desconocido {obj['tratamiento']!r} "
+    if tratamiento is not None and tratamiento not in E.TRATAMIENTOS:
+        raise ErrorPedido("tratamiento", f"tratamiento desconocido {tratamiento!r} "
                                          f"(se esperaba uno de {list(E.TRATAMIENTOS)})")
-    return obj["par"], hallado[0], hallado[1], leer_texto(obj["texto"]), obj["tratamiento"]
+    return obj["par"], hallado[0], hallado[1], leer_texto(obj["texto"]), tratamiento, rol
+
+
+def leer_regla_titulo(manifiesto):
+    """Las palabras que quedan en minusculas en el medio de un Titulo (manifiesto.json, regla_titulo). Sin la clave:
+    ninguna (lo de hoy). Una regla mal armada es un error nuestro, no del pedido."""
+    if "regla_titulo" not in manifiesto:
+        return ()
+    regla = manifiesto["regla_titulo"]
+    palabras = regla.get("minusculas_en_medio") if isinstance(regla, dict) else None
+    if not isinstance(palabras, list) or not all(isinstance(p, str) for p in palabras):
+        raise F.FuenteNoDisponible(f"regla_titulo del manifiesto mal armada: {regla!r}")
+    return tuple(palabras)
 
 
 # ----- Contornos. ----- #
@@ -240,17 +280,17 @@ def contornos(fuente, texto, espaciado_em):
     return {"glifos": salida, "metricas": metricas}
 
 
-def nombre(par, clave, corte, texto, tratamiento, directorio=None):
+def nombre(par, clave, corte, texto, tratamiento, directorio=None, rol=None, minusculas_en_medio=()):
     """La respuesta 200 de /nombre para un pedido ya leido."""
     t0 = time.perf_counter()
-    caja, espaciado = partes_tratamiento(tratamiento)
-    fuente = F.abrir(clave, corte, directorio)
-    transformado = aplicar_caja(texto, caja)
+    caja, espaciado = partes_tratamiento(tratamiento) if tratamiento is not None else (COMO_VIENE, 0.0)
+    fuente = F.abrir(clave, corte, directorio, rol or "titular")
+    transformado = aplicar_caja(texto, caja, minusculas_en_medio)
     if len(transformado) > MAX_TEXTO:   # ß -> SS, ﬄ -> FFL, İ -> i + punto: la caja puede alargar el texto
         raise ErrorPedido("texto_largo", f"el texto mide {len(transformado)} caracteres despues de aplicar la caja "
                                          f"(maximo {MAX_TEXTO})")
     resultado = contornos(fuente, transformado, espaciado)
-    return {"par": par,
+    return {"par": par, **({"rol": rol} if rol else {}),
             "fuente": {"familia": corte["familia"], "archivo": corte["ruta"].rsplit("/", 1)[1], "ruta": corte["ruta"],
                        "licencia": corte["licencia"], "sha256": corte["sha256"], "italica": corte["italica"],
                        "italic_angle": fuente.italic_angle, "ejes": fuente.ejes},
@@ -262,7 +302,9 @@ def nombre(par, clave, corte, texto, tratamiento, directorio=None):
 def atender_nombre(cuerpo, manifiesto=None, directorio=None):
     """bytes del cuerpo -> (status, payload). 400 si el pedido esta mal; lo demas se lanza (500 en app.py)."""
     try:
-        pedido = leer_nombre(leer_json(cuerpo, MAX_CUERPO_NOMBRE), manifiesto or F.cargar_manifiesto())
-        return 200, nombre(*pedido, directorio=directorio)
+        manifiesto = manifiesto or F.cargar_manifiesto()
+        pedido = leer_nombre(leer_json(cuerpo, MAX_CUERPO_NOMBRE), manifiesto)
+        return 200, nombre(*pedido[:5], directorio=directorio, rol=pedido[5],
+                           minusculas_en_medio=leer_regla_titulo(manifiesto))
     except ErrorPedido as e:
         return 400, e.respuesta()

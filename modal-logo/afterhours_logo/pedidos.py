@@ -55,14 +55,16 @@ def leer_json(cuerpo, maximo=MAX_CUERPO):
     return obj
 
 
-def campos_exactos(obj, campos):
-    """Exactamente esos campos: el primero que falta y despues el primero que sobra (en orden), como ErrorPedido."""
+def campos_exactos(obj, campos, opcionales=()):
+    """Exactamente esos campos (mas los opcionales): el primero que falta y despues el primero que sobra (en orden),
+    como ErrorPedido."""
     for campo in campos:
         if campo not in obj:
             raise ErrorPedido(f"falta:{campo}", f"falta el campo {campo!r}")
     for campo in obj:
-        if campo not in campos:
-            raise ErrorPedido(f"campo_extra:{campo}", f"campo desconocido {campo!r} (se esperaba {list(campos)})")
+        if campo not in campos and campo not in opcionales:
+            raise ErrorPedido(f"campo_extra:{campo}", f"campo desconocido {campo!r} "
+                                                      f"(se esperaba {[*campos, *opcionales]})")
 
 
 def leer_generar(obj):

@@ -60,16 +60,23 @@ def cargar_manifiesto(path=None):
     return _leer_manifiesto(str(path or MANIFIESTO))
 
 
-def corte_de_par(manifiesto, par):
-    """(clave, corte) de la titular del par, o None si el par no esta."""
-    clave = manifiesto["pares"].get(str(par))
+ROLES = ("titular", "texto")
+
+
+def corte_de_par(manifiesto, par, rol="titular"):
+    """(clave, corte) de la titular (o, con rol "texto", de la tipografia de texto) del par, o None si el par no esta."""
+    if rol not in ROLES:
+        raise ValueError(f"rol desconocido: {rol!r}")
+    pares, cortes = ("pares", "cortes") if rol == "titular" else ("textos", "cortes_texto")
+    clave = manifiesto[pares].get(str(par))
     if clave is None:
         return None
-    return clave, manifiesto["cortes"][clave]
+    return clave, manifiesto[cortes][clave]
 
 
-def ejes_finales(corte, fvar):
-    """Los ejes que se ponen, segun la regla del modulo. fvar = {tag: (min, default, max)} del archivo."""
+def ejes_finales(corte, fvar, rol="titular"):
+    """Los ejes que se ponen, segun la regla del modulo. fvar = {tag: (min, default, max)} del archivo. El opsz de 72
+    es de la titular: en el texto no se fuerza (plan_W6.md, seccion 13)."""
     if not corte["variable"]:
         if fvar or corte["ejes"]:
             raise FuenteNoDisponible(f"{corte['familia']}: corte estatico con ejes (fvar {sorted(fvar)}, "
@@ -82,7 +89,7 @@ def ejes_finales(corte, fvar):
         raise FuenteNoDisponible(f"{corte['familia']}: peso {corte['peso']} y el archivo no tiene wght")
     for tag, valor in corte["ejes"].items():
         ejes[tag] = float(valor)
-    if "opsz" in fvar and "opsz" not in ejes:
+    if rol == "titular" and "opsz" in fvar and "opsz" not in ejes:
         minimo, _, maximo = fvar["opsz"]
         ejes["opsz"] = min(max(OPSZ, minimo), maximo)
     for tag, valor in ejes.items():
@@ -94,14 +101,14 @@ def ejes_finales(corte, fvar):
     return ejes
 
 
-def abrir(clave, corte, directorio=None):
+def abrir(clave, corte, directorio=None, rol="titular"):
     """La Fuente del corte, leida de <directorio>/<ruta> y verificada por sha256."""
     path = Path(directorio or dir_fuentes()) / corte["ruta"]
-    return _abrir(clave, str(path), json.dumps(corte, sort_keys=True))
+    return _abrir(clave, str(path), json.dumps(corte, sort_keys=True), rol)
 
 
 @functools.lru_cache(maxsize=8)
-def _abrir(clave, path, corte_json):
+def _abrir(clave, path, corte_json, rol):
     corte = json.loads(corte_json)
     try:
         datos = Path(path).read_bytes()
@@ -112,7 +119,7 @@ def _abrir(clave, path, corte_json):
         raise FuenteNoDisponible(f"{clave}: {path} tiene sha256 {sha}, el manifiesto dice {corte['sha256']}")
     tt = TTFont(io.BytesIO(datos), lazy=True)
     fvar = {a.axisTag: (a.minValue, a.defaultValue, a.maxValue) for a in tt["fvar"].axes} if "fvar" in tt else {}
-    ejes = ejes_finales(corte, fvar)
+    ejes = ejes_finales(corte, fvar, rol)
     face = hb.Face(hb.Blob(datos))
     font = hb.Font(face)
     font.scale = (face.upem, face.upem)
