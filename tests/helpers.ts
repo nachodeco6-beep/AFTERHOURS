@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import type { Logo, LogoOption, Photo } from '../shared/types.ts'
+import type { Logo, LogoNombreResponse, LogoOption, NombreContornos, Photo } from '../shared/types.ts'
 
 /** A fake Photo for unit tests only (never shown in the app). */
 export function photo(id: string, opts: { w?: number; h?: number; color?: string | null; author?: string } = {}): Photo {
@@ -53,4 +53,36 @@ export const LOGO_BRIEF: Logo = {
   tratamiento_texto: 'titulo-normal',
   texto_sello: 'FARO · MAR ABIERTO',
   tagline: 'Luz para navegar',
+}
+
+// ─── Logo completo: los glifos reales de `nombre.py` (tests/fixtures/logo_armado_entrada.json) ──────
+interface ContornosFixture {
+  texto: string
+  tratamiento: NombreContornos['tratamiento']
+  unidades_em: number
+  fill_rule: string
+  glifos: NombreContornos['glifos']
+  metricas: { alto_mayuscula: number; avance: number }
+}
+const ENTRADA = JSON.parse(readFileSync(new URL('./fixtures/logo_armado_entrada.json', import.meta.url), 'utf8')) as {
+  nombres: Record<string, ContornosFixture>
+  tagline: ContornosFixture
+  sello: ContornosFixture
+}
+
+/** Lo que `/nombre` da para un texto, recortado a lo que entrega `/logo-nombre` (NombreContornos): glifos reales, no escritos a mano. */
+function contornos(f: ContornosFixture): NombreContornos {
+  return {
+    texto: f.texto,
+    tratamiento: f.tratamiento,
+    unidades_em: 1000,
+    fill_rule: 'nonzero',
+    glifos: f.glifos,
+    metricas: { alto_mayuscula: f.metricas.alto_mayuscula, avance: f.metricas.avance },
+  }
+}
+
+/** Una respuesta de `/logo-nombre` (sin el cupo) con el nombre `corto`, el tagline y el sello de la fixture. */
+export function contornosReales(nombre: 'corto' | 'medio' | 'largo' | 'musgo' | 'descendentes' = 'corto'): Pick<LogoNombreResponse, 'nombre' | 'tagline' | 'sello'> {
+  return { nombre: contornos(ENTRADA.nombres[nombre]), tagline: contornos(ENTRADA.tagline), sello: contornos(ENTRADA.sello) }
 }

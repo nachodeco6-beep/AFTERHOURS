@@ -1,23 +1,25 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { mock, test } from 'node:test'
-import type { Brandbook, LogoRequest } from '../shared/types.ts'
+import type { Brandbook, LogoNombreRequest, LogoRequest } from '../shared/types.ts'
 import {
   AI_CLIENT_TIMEOUT_MS,
   AiFailure,
   CLIENT_ID_KEY,
   generate,
   generateLogo,
+  generateLogoNombre,
   getClientId,
   getQuota,
   isUsableBrandbook,
   LOGO_CLIENT_TIMEOUT_MS,
+  NOMBRE_CLIENT_TIMEOUT_MS,
   tokenVenceEn,
   type AiTransport,
 } from '../src/lib/aiApi.ts'
 import { topeNodosDe } from '../src/lib/logoShape.ts'
 import type { KeyValue } from '../src/lib/saved.ts'
-import { LOGO_BRIEF, opcionReal } from './helpers.ts'
+import { contornosReales, LOGO_BRIEF, opcionReal } from './helpers.ts'
 
 // A fake Worker answer for the fetch fake below: these tests never call a model.
 const brandbook: Brandbook = {
@@ -410,6 +412,156 @@ test('the logo_token never appears in a URL or in any console output, in success
     }
     const todo = salidas.join('\n')
     assert.ok(!todo.includes('FIRMA-SECRETA') && !todo.includes(logoReq.turnstileToken), 'nada en console.*')
+  } finally {
+    mock.restoreAll()
+  }
+})
+
+// ─── generateLogoNombre (W6, paso 12c) ──────────────────────────────────────
+
+const nombreReq: LogoNombreRequest = { ...logoReq, par_titular: 2, par_texto: 33 }
+const nombreOk = { ...contornosReales(), remaining: 4, resetAt: '2026-12-01T09:00:00Z' }
+
+test('generateLogoNombre posts clientId, turnstile token, logo, logo_token and the two pairs to /logo-nombre, with no query string', async () => {
+  const { fn, calls } = fakeFetch(respond(200, nombreOk))
+  await generateLogoNombre(nombreReq, transport(fn))
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].url, 'http://ai.test/logo-nombre')
+  assert.equal(calls[0].init?.method, 'POST')
+  assert.deepEqual(JSON.parse(String(calls[0].init?.body)), nombreReq)
+})
+
+test('a 200 with the 3 contours resolves with them and the quota of /logo-nombre', async () => {
+  const { fn } = fakeFetch(respond(200, nombreOk))
+  const res = await generateLogoNombre(nombreReq, transport(fn))
+  assert.deepEqual(res.nombre, nombreOk.nombre)
+  assert.deepEqual(res.tagline, nombreOk.tagline)
+  assert.deepEqual(res.sello, nombreOk.sello)
+  assert.equal(res.tagline.tratamiento, null, 'el tagline va "como viene"')
+  assert.equal(res.remaining, 4)
+  assert.equal(res.resetAt, '2026-12-01T09:00:00Z')
+})
+
+test('/logo-nombre errors arrive with their own code and quota: token, captcha, quota, global cap, text without glyph, no Modal', async () => {
+  const casos: [number, string, Record<string, unknown>][] = [
+    [403, 'logo_token_invalid', {}],
+    [403, 'captcha_failed', { remaining: 3, resetAt: null }],
+    [429, 'quota_exceeded', { remaining: 0, resetAt: '2026-12-01T09:00:00Z' }],
+    [429, 'global_limit', { remaining: 0, resetAt: null }],
+    [400, 'invalid_params', {}],
+    [502, 'ai_invalid_output', { remaining: 5, resetAt: null }],
+    [503, 'ai_unavailable', { remaining: 5, resetAt: null }],
+    [500, 'missing_config', {}],
+  ]
+  for (const [status, code, quota] of casos) {
+    const { fn } = fakeFetch(respond(status, { error: { code, message: 'x' }, ...quota }))
+    await assert.rejects(generateLogoNombre(nombreReq, transport(fn)), (err: unknown) => {
+      assert.ok(failsWith(code)(err), `${status} ${code}`)
+      assert.equal((err as AiFailure).remaining, 'remaining' in quota ? quota.remaining : null)
+      assert.equal((err as AiFailure).resetAt, 'resetAt' in quota ? quota.resetAt : null)
+      return true
+    })
+  }
+})
+
+test('a connection error on /logo-nombre is network, and without a base URL nothing is fetched', async () => {
+  await assert.rejects(generateLogoNombre(nombreReq, transport(fakeFetch(new TypeError('fetch failed')).fn)), failsWith('network'))
+  const { fn, calls } = fakeFetch(respond(200, nombreOk))
+  await assert.rejects(generateLogoNombre(nombreReq, transport(fn, { baseUrl: null })), failsWith('not_configured'))
+  assert.equal(calls.length, 0)
+})
+
+test('the /logo-nombre request has its own timeout, NOMBRE_CLIENT_TIMEOUT_MS: not the 36 s of /generate nor the 100 s of /logo', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const hanging = ((_url: unknown, init?: RequestInit) =>
+      new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))))) as typeof fetch
+    let outcome: unknown = 'pendiente'
+    const pending = generateLogoNombre(nombreReq, transport(hanging)).then(
+      () => (outcome = 'ok'),
+      (err: unknown) => (outcome = err),
+    )
+    assert.equal(NOMBRE_CLIENT_TIMEOUT_MS, 20_000)
+    mock.timers.tick(NOMBRE_CLIENT_TIMEOUT_MS - 1)
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(outcome, 'pendiente', 'a los 19,999 s todavía espera')
+    mock.timers.tick(1)
+    await pending
+    assert.ok(failsWith('timeout')(outcome), 'a los 20 s, timeout')
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('NOMBRE_CLIENT_TIMEOUT_MS is the Worker budget of /logo-nombre plus 5 s (read from wrangler.toml)', () => {
+  const toml = readFileSync(new URL('../worker-ai/wrangler.toml', import.meta.url), 'utf8')
+  const found = /^NOMBRE_TIMEOUT_BUDGET_MS\s*=\s*"(\d+)"/m.exec(toml)
+  assert.ok(found, 'NOMBRE_TIMEOUT_BUDGET_MS tiene que estar en worker-ai/wrangler.toml (no se asume su valor)')
+  const budget = Number(found[1])
+  assert.ok(budget >= 1_000, `presupuesto leído: ${budget} ms`)
+  assert.equal(NOMBRE_CLIENT_TIMEOUT_MS, budget + 5_000)
+})
+
+test('a 200 the web cannot use is bad_response: a contour missing, empty, with another unit, without ink, a role without tagline, a missing quota', async () => {
+  const bueno = contornosReales()
+  const sinNombre: Record<string, unknown> = { ...nombreOk }
+  delete sinNombre.nombre
+  const malos: unknown[] = [
+    sinNombre,
+    { ...nombreOk, tagline: null },
+    { ...nombreOk, sello: { ...bueno.sello, glifos: [] } },
+    { ...nombreOk, nombre: { ...bueno.nombre, unidades_em: 2048 } },
+    { ...nombreOk, nombre: { ...bueno.nombre, fill_rule: 'evenodd' } },
+    { ...nombreOk, nombre: { ...bueno.nombre, glifos: bueno.nombre.glifos.map((g) => ({ ...g, d: null })) } },
+    { ...nombreOk, nombre: { ...bueno.nombre, tratamiento: 'amplio' } },
+    { ...nombreOk, tagline: { ...bueno.tagline, metricas: { alto_mayuscula: 0, avance: 100 } } },
+    { ...nombreOk, tagline: { ...bueno.tagline, metricas: { alto_mayuscula: 700, avance: -1 } } },
+    { ...nombreOk, tagline: { ...bueno.tagline, glifos: [{ texto: 'a', x: 'cero', avance: 1, d: 'M0 0Z' }] } },
+    { ...nombreOk, remaining: undefined },
+    { ...nombreOk, resetAt: 5 },
+    [],
+    'no soy un objeto',
+  ]
+  for (const malo of malos) {
+    const { fn } = fakeFetch(respond(200, malo))
+    await assert.rejects(generateLogoNombre(nombreReq, transport(fn)), failsWith('bad_response'), JSON.stringify(malo).slice(0, 120))
+  }
+  await assert.rejects(generateLogoNombre(nombreReq, transport(fakeFetch(respond(200, undefined)).fn)), failsWith('bad_response'))
+})
+
+test('the logo_token never appears in a URL or in any console output of /logo-nombre, in success or in any failure', async () => {
+  const salidas: string[] = []
+  for (const m of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+    mock.method(console, m, (...args: unknown[]) => void salidas.push(args.map((a) => (a instanceof Error ? `${a.message} ${a.stack}` : JSON.stringify(a))).join(' ')))
+  }
+  try {
+    const respuestas: (Response | Error)[] = [
+      respond(200, nombreOk),
+      respond(403, { error: { code: 'logo_token_invalid', message: 'x' } }),
+      respond(429, { error: { code: 'quota_exceeded', message: 'x' }, remaining: 0, resetAt: null }),
+      respond(502, { error: { code: 'ai_invalid_output', message: 'x' } }),
+      respond(200, { ...nombreOk, nombre: null }),
+      respond(200, undefined),
+      new TypeError(`fetch failed ${nombreReq.turnstileToken}`),
+    ]
+    const urls: string[] = []
+    let cuerpos = 0
+    for (const r of respuestas) {
+      const { fn, calls } = fakeFetch(r)
+      await generateLogoNombre(nombreReq, transport(fn)).catch(() => undefined)
+      for (const c of calls) {
+        urls.push(c.url)
+        if (String(c.init?.body).includes(TOKEN)) cuerpos++
+      }
+    }
+    assert.equal(urls.length, respuestas.length)
+    assert.equal(cuerpos, respuestas.length, 'el token sí va en el cuerpo de cada pedido (si no, este test pasaría por construcción)')
+    for (const url of urls) {
+      assert.ok(!url.includes(TOKEN) && !url.includes('FIRMA-SECRETA') && !url.includes(nombreReq.turnstileToken), `URL: ${url}`)
+      assert.equal(new URL(url).search, '', 'sin query string')
+    }
+    const todo = salidas.join('\n')
+    assert.ok(!todo.includes('FIRMA-SECRETA') && !todo.includes(nombreReq.turnstileToken), 'nada en console.*')
   } finally {
     mock.restoreAll()
   }

@@ -4,10 +4,21 @@
  * tested without a browser and without the Worker. Reading the env is
  * aiConfig.ts's job; this file never touches import.meta.env.
  */
-import type { AiErrorBody, AiErrorCode, Brandbook, GenerateRequest, GenerateResponse, LogoRequest, LogoResponse, QuotaInfo } from '../../shared/types.ts'
+import type {
+  AiErrorBody,
+  AiErrorCode,
+  Brandbook,
+  GenerateRequest,
+  GenerateResponse,
+  LogoNombreRequest,
+  LogoNombreResponse,
+  LogoRequest,
+  LogoResponse,
+  QuotaInfo,
+} from '../../shared/types.ts'
 import { MOODS, type Mood } from '../data/moods.ts'
 import { PALETTES } from '../data/palettes.ts'
-import { leerOpcion, opcionEditable } from './logoShape.ts'
+import { leerContornos, leerOpcion, opcionEditable } from './logoShape.ts'
 import { pairById } from './pairing.ts'
 import type { KeyValue } from './saved.ts'
 
@@ -24,6 +35,13 @@ export const AI_CLIENT_TIMEOUT_MS = 36_000
  * tests/aiApi.test.ts reads the budget from the toml and fails if this isn't above it by 5 s.
  */
 export const LOGO_CLIENT_TIMEOUT_MS = 100_000
+
+/**
+ * /logo-nombre is 3 calls to /nombre together, with a Worker budget of 15 s (NOMBRE_TIMEOUT_BUDGET_MS, worker-ai/wrangler.toml):
+ * the client waits that plus 5 s (PROVISIONAL, Claude, 30/11). tests/aiApi.test.ts reads the budget from the toml and fails
+ * if this is not the budget plus 5 s.
+ */
+export const NOMBRE_CLIENT_TIMEOUT_MS = 20_000
 
 export type AiFailureCode = AiErrorCode | 'network' | 'bad_response' | 'not_configured' | 'timeout'
 
@@ -198,6 +216,35 @@ export async function generateLogo(req: LogoRequest, t: AiTransport, signal?: Ab
   if (!res.ok) throw await failureOf(res)
   const body: unknown = await res.json().catch(() => null)
   const usable = isObj(body) ? usableLogoResponse(body, req.logo) : null
+  if (!usable) throw new AiFailure('bad_response')
+  return usable
+}
+
+/** The 3 contours /logo-nombre answers, or null if the web can't use them (the Worker already checks the same: a failure here is a broken contract). */
+function usableLogoNombreResponse(body: Record<string, unknown>): LogoNombreResponse | null {
+  const nombre = leerContornos(body.nombre)
+  const tagline = leerContornos(body.tagline)
+  const sello = leerContornos(body.sello)
+  if (nombre === null || tagline === null || sello === null) return null
+  if (typeof body.remaining !== 'number' || !(str(body.resetAt) || body.resetAt === null)) return null
+  return { nombre, tagline, sello, remaining: body.remaining, resetAt: body.resetAt }
+}
+
+/**
+ * The name, tagline and seal of a logo outlined (step 12c). Same rules as generateLogo: the logo_token goes in the body,
+ * never in the URL, and every call needs a fresh turnstileToken. The texts are not in the request: the Worker takes them
+ * from the signed `logo`. remaining/resetAt of the answer (and of its errors) are the quota of this endpoint.
+ */
+export async function generateLogoNombre(req: LogoNombreRequest, t: AiTransport, signal?: AbortSignal): Promise<LogoNombreResponse> {
+  const res = await request(
+    '/logo-nombre',
+    { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(req) },
+    { ...t, timeoutMs: t.timeoutMs ?? NOMBRE_CLIENT_TIMEOUT_MS },
+    signal,
+  )
+  if (!res.ok) throw await failureOf(res)
+  const body: unknown = await res.json().catch(() => null)
+  const usable = isObj(body) ? usableLogoNombreResponse(body) : null
   if (!usable) throw new AiFailure('bad_response')
   return usable
 }

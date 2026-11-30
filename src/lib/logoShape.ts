@@ -3,7 +3,7 @@
  * reader for both, so a logo that is valid on the way in is valid on the way out. Pure, no DOM. Each reader returns a
  * clean copy, or null if the value isn't what the Worker's schema (shared/types.ts, schema v5) describes.
  */
-import type { Logo, LogoOption, LogoSmallVersion } from '../../shared/types.ts'
+import type { Logo, LogoOption, LogoSmallVersion, NombreContornos, NombreGlifo } from '../../shared/types.ts'
 import { svgEditable } from './svgEditable.ts'
 
 /** What is kept with a project about its logo (plan_W6.md, step 12, D-B). */
@@ -91,4 +91,40 @@ export function topeNodosDe(logo: Pick<Logo, 'detail' | 'texture'>): number | nu
 export function opcionEditable(o: LogoOption, logo: Pick<Logo, 'detail' | 'texture'>, fill = '#000000'): boolean {
   const topeNodos = topeNodosDe(logo)
   return [o.svg, o.chica['16'].svg, o.chica['32'].svg].every((svg, i) => svgEditable(svg, { fill, topeNodos: i === 0 ? topeNodos : null }).length === 0)
+}
+
+// ─── The outlined texts of /logo-nombre (plan_W6.md, section 13) ────────────
+
+const MAX_GLIFOS = 200
+const MAX_D = 100_000
+const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+
+function leerGlifo(v: unknown): NombreGlifo | null {
+  if (!isObj(v) || !str(v.texto) || !num(v.x) || !num(v.avance)) return null
+  if (v.d !== null && (!str(v.d) || v.d === '' || v.d.length > MAX_D)) return null
+  return { texto: v.texto, x: v.x, avance: v.avance, d: v.d }
+}
+
+/**
+ * One outlined text (name, tagline or seal) as /logo-nombre answers it and as it is kept with a project: the same shape
+ * the Worker checks (worker-ai/src/logo-nombre.ts). armarLogo checks the geometry again when it assembles; this is the
+ * shape, so that what is on screen or in storage is something armarLogo can take.
+ */
+export function leerContornos(v: unknown): NombreContornos | null {
+  if (!isObj(v) || !str(v.texto) || v.texto === '') return null
+  if (v.tratamiento !== null && !oneOf(TRATAMIENTOS, v.tratamiento)) return null
+  if (v.unidades_em !== 1000 || v.fill_rule !== 'nonzero') return null
+  if (!Array.isArray(v.glifos) || v.glifos.length === 0 || v.glifos.length > MAX_GLIFOS) return null
+  const glifos = v.glifos.map(leerGlifo)
+  if (glifos.some((g) => g === null) || !glifos.some((g) => g !== null && g.d !== null)) return null
+  const m = v.metricas
+  if (!isObj(m) || !num(m.alto_mayuscula) || m.alto_mayuscula <= 0 || !num(m.avance) || m.avance <= 0) return null
+  return {
+    texto: v.texto,
+    tratamiento: v.tratamiento,
+    unidades_em: 1000,
+    fill_rule: 'nonzero',
+    glifos: glifos as NombreGlifo[],
+    metricas: { alto_mayuscula: m.alto_mayuscula, avance: m.avance },
+  }
 }
