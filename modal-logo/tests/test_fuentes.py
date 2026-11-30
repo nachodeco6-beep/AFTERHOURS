@@ -241,6 +241,30 @@ class Bajar(unittest.TestCase):
             self.bajar.bajar(self.path, self.dir / "f2", lambda u, timeout: abrir_que_falla(u, timeout, 3))
         self.assertEqual(fallas["n"], 3)
 
+    def test_paths_outside_the_destination_are_rejected_before_any_download_or_write(self):
+        # S7: una ruta absoluta o con `..` (del manifiesto) escribiria fuera de la carpeta de destino
+        for ruta in ("../escaped.ttf", "ofl/../../escaped.ttf", "/etc/escaped.ttf", "C:/escaped.ttf", "C:escaped.ttf",
+                     "ofl\\..\\escaped.ttf", "\\escaped.ttf", ""):
+            for campo in ("ruta", "licencia_ruta"):
+                with self.subTest(ruta=ruta, campo=campo):
+                    roto = json.loads(json.dumps(self.manifiesto))
+                    roto["cortes"]["A"][campo] = ruta
+                    with self.assertRaisesRegex(ValueError, "ruta"):
+                        self.bajar.archivos(roto)
+                    mal = self.dir / "mal.json"
+                    mal.write_text(json.dumps(roto), encoding="utf-8")
+                    destino = self.dir / "f"
+                    with self.assertRaisesRegex(ValueError, "ruta"):
+                        self.bajar.bajar(mal, destino, self.abrir)
+                    self.assertEqual(self.pedidos, [])
+                    self.assertFalse(destino.exists())
+                    self.assertFalse((self.dir / "escaped.ttf").exists())
+
+    def test_a_dot_dot_inside_a_name_is_not_a_parent_folder(self):
+        ok = json.loads(json.dumps(self.manifiesto))
+        ok["cortes"]["A"]["ruta"] = "ofl/a/A..b[opsz,wght].ttf"
+        self.assertIn("ofl/a/A..b[opsz,wght].ttf", [r for r, _, _ in self.bajar.archivos(ok)])
+
     def test_list_of_files_dedups_the_shared_license(self):
         self.assertEqual([r for r, _, _ in self.bajar.archivos(self.manifiesto)],
                          ["ofl/a/A.ttf", "ofl/a/OFL.txt", "ofl/b/B.ttf"])

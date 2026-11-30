@@ -16,7 +16,7 @@ import sys
 import tempfile
 import urllib.error
 import urllib.request
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 TIMEOUT_S = 60
 INTENTOS = 3
@@ -30,12 +30,21 @@ def sha256(datos):
     return hashlib.sha256(datos).hexdigest()
 
 
+def ruta_dentro_del_destino(ruta):
+    """ValueError si la ruta del manifiesto saldria de la carpeta de destino: absoluta (con raiz o letra de unidad) o con
+    un `..`. PureWindowsPath parte por la barra y por la contrabarra, asi que los dos estilos quedan cubiertos."""
+    p = PureWindowsPath(ruta)
+    if not ruta or p.anchor or ".." in p.parts:
+        raise ValueError(f"ruta del manifiesto fuera de la carpeta de destino: {ruta!r}")
+
+
 def archivos(manifiesto):
     """[(ruta, sha256, bytes)] de las fuentes y las licencias del manifiesto, sin repetir, en orden de ruta."""
     vistos = {}
     for corte in manifiesto["cortes"].values():
         for ruta, sha, n in ((corte["ruta"], corte["sha256"], corte["bytes"]),
                              (corte["licencia_ruta"], corte["licencia_sha256"], corte["licencia_bytes"])):
+            ruta_dentro_del_destino(ruta)
             if ruta in vistos and vistos[ruta] != (sha, n):
                 raise ValueError(f"{ruta} figura con dos sha256 distintos en el manifiesto")
             vistos[ruta] = (sha, n)
