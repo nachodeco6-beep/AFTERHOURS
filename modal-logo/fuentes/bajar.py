@@ -41,7 +41,7 @@ def ruta_dentro_del_destino(ruta):
 def archivos(manifiesto):
     """[(ruta, sha256, bytes)] de las fuentes y las licencias del manifiesto, sin repetir, en orden de ruta."""
     vistos = {}
-    for corte in manifiesto["cortes"].values():
+    for corte in [*manifiesto["cortes"].values(), *manifiesto.get("cortes_texto", {}).values()]:
         for ruta, sha, n in ((corte["ruta"], corte["sha256"], corte["bytes"]),
                              (corte["licencia_ruta"], corte["licencia_sha256"], corte["licencia_bytes"])):
             ruta_dentro_del_destino(ruta)

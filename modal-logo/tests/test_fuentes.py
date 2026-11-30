@@ -27,6 +27,7 @@ WEB = MODAL_LOGO.parent
 TYPE_PAIRS = WEB / "src" / "data" / "typePairs.ts"
 FIXTURE_DIR = MODAL_LOGO / "tests" / "fixtures" / "fuentes"
 COMMIT = "5026800714d07231937d92eb4cceabf06e05d74e"
+FIXTURE_TEXTO_PAR = 33   # Karla (94 KB, OFL): el texto mas chico con kerning y wght; plan_W6.md seccion 13
 
 
 def cargar_script(nombre):
@@ -176,6 +177,78 @@ class Manifiesto(unittest.TestCase):
         self.assertEqual(hashlib.sha256(lic).hexdigest(), corte["licencia_sha256"])
 
 
+def textos_de_typepairs():
+    codigo = (f"import {{ TYPE_PAIRS }} from {json.dumps(TYPE_PAIRS.resolve().as_uri())};"
+              "process.stdout.write(JSON.stringify(TYPE_PAIRS.map(p => ({ id: p.id, text: p.text }))))")
+    salida = subprocess.run(["node", "--input-type=module", "-e", codigo], capture_output=True, text=True,
+                            encoding="utf-8", check=True)
+    return json.loads(salida.stdout)
+
+
+class ManifiestoTexto(unittest.TestCase):
+    """W6, paso 12c (plan_W6.md, seccion 13): los cortes de texto de los 62 pares, para /nombre con rol `texto`."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.m = json.loads((MODAL_LOGO / "fuentes" / "manifiesto.json").read_text(encoding="utf-8"))
+        cls.textos = textos_de_typepairs()
+        cls.armar = cargar_script("armar_manifiesto")
+
+    def test_62_pairs_39_text_cuts_and_the_files(self):
+        self.assertEqual(len(self.textos), 62)
+        self.assertEqual(len(self.m["textos"]), 62)
+        self.assertEqual(len(self.m["cortes_texto"]), 39)
+        self.assertEqual(sorted(int(k) for k in self.m["textos"]), sorted(p["id"] for p in self.textos))
+        self.assertEqual(set(self.m["textos"].values()), set(self.m["cortes_texto"]))
+        for clave, c in self.m["cortes_texto"].items():
+            with self.subTest(corte=clave):
+                self.assertIn(c["ruta"].split("/")[0], ("ofl", "apache"))
+                self.assertEqual(c["licencia"], {"ofl": "OFL-1.1", "apache": "Apache-2.0"}[c["ruta"].split("/")[0]])
+                self.assertRegex(c["sha256"], r"^[0-9a-f]{64}$")
+                self.assertRegex(c["licencia_sha256"], r"^[0-9a-f]{64}$")
+                self.assertTrue(c["ruta"].endswith(".ttf"))
+                self.assertEqual(c["variable"], "[" in c["ruta"])
+
+    def test_each_pair_maps_to_the_cut_of_its_text_in_typepairs(self):
+        for p in self.textos:
+            t = p["text"]
+            clave = self.m["textos"][str(p["id"])]
+            corte = self.m["cortes_texto"][clave]
+            with self.subTest(par=p["id"]):
+                self.assertEqual(clave, self.armar.corte_de_texto(t)[0])
+                self.assertEqual(corte["familia"], t["family"])
+                self.assertEqual(corte["peso"], t.get("weight", 400))
+                self.assertFalse(corte["italica"])
+                self.assertEqual(corte["ejes"], self.armar.ejes_de_estilo(t.get("style"), texto=True))
+
+    def test_pair_8_is_archivo_at_wdth_125_and_only_it_has_axes(self):
+        clave = self.m["textos"]["8"]
+        self.assertEqual(clave, "Archivo|normal|400|wdth=125")
+        self.assertEqual(self.m["cortes_texto"][clave]["ejes"], {"wdth": 125.0})
+        self.assertEqual(sorted(k for k, c in self.m["cortes_texto"].items() if c["ejes"]), [clave])
+
+    def test_the_headline_part_of_the_manifest_is_not_touched_and_the_rules_are_there(self):
+        self.assertEqual((len(self.m["pares"]), len(self.m["cortes"])), (62, 61))
+        self.assertEqual(self.m["regla_titulo"], {"minusculas_en_medio": []})
+        self.assertIn("no se fuerza", self.m["regla_opsz_texto"])
+
+    def test_fontstretch_becomes_the_wdth_axis_only_for_text(self):
+        self.assertEqual(self.armar.ejes_de_estilo({"fontStretch": "125%"}, texto=True), {"wdth": 125.0})
+        self.assertEqual(self.armar.ejes_de_estilo({"fontStretch": "87.5%"}, texto=True), {"wdth": 87.5})
+        with self.assertRaises(ValueError):
+            self.armar.ejes_de_estilo({"fontStretch": "wide"}, texto=True)
+        with self.assertRaises(ValueError):
+            self.armar.ejes_de_estilo({"fontStretch": "125%"})   # titular: sigue sin regla
+
+    def test_the_committed_text_fixture_is_the_manifest_file(self):
+        corte = self.m["cortes_texto"][self.m["textos"][str(FIXTURE_TEXTO_PAR)]]
+        datos = (FIXTURE_DIR / corte["ruta"]).read_bytes()
+        self.assertEqual(hashlib.sha256(datos).hexdigest(), corte["sha256"])
+        lic = (FIXTURE_DIR / corte["licencia_ruta"]).read_bytes()
+        self.assertEqual(hashlib.sha256(lic).hexdigest(), corte["licencia_sha256"])
+        self.assertLess(len(datos), 250_000)
+
+
 class _Respuesta(io.BytesIO):
     def __enter__(self):
         return self
@@ -264,6 +337,14 @@ class Bajar(unittest.TestCase):
         ok = json.loads(json.dumps(self.manifiesto))
         ok["cortes"]["A"]["ruta"] = "ofl/a/A..b[opsz,wght].ttf"
         self.assertIn("ofl/a/A..b[opsz,wght].ttf", [r for r, _, _ in self.bajar.archivos(ok)])
+
+    def test_the_text_cuts_are_downloaded_too_and_share_files_with_the_headlines(self):
+        m = json.loads(json.dumps(self.manifiesto))
+        m["cortes_texto"] = {"T": m["cortes"]["B"] | {},
+                             "U": m["cortes"]["A"] | {"ruta": "ofl/c/C.ttf", "licencia_ruta": "ofl/c/OFL.txt"}}
+        m["cortes_texto"]["U"]["licencia_sha256"] = m["cortes"]["A"]["licencia_sha256"]
+        self.assertEqual([r for r, _, _ in self.bajar.archivos(m)],
+                         ["ofl/a/A.ttf", "ofl/a/OFL.txt", "ofl/b/B.ttf", "ofl/c/C.ttf", "ofl/c/OFL.txt"])
 
     def test_list_of_files_dedups_the_shared_license(self):
         self.assertEqual([r for r, _, _ in self.bajar.archivos(self.manifiesto)],
