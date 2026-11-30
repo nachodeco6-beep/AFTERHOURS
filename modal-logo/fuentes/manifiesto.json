@@ -102,10 +102,10 @@
    "licencia_sha256": "72082f6cb4d04be2ecf7cc7d9e1e7d73787f0af8a5a278a47cade70c16b78341",
    "licencia_bytes": 4337
   },
-  "Big Shoulders Display|normal|400": {
+  "Big Shoulders Display|normal|700": {
    "familia": "Big Shoulders Display",
    "italica": false,
-   "peso": 400,
+   "peso": 700,
    "ejes": {},
    "variable": true,
    "ruta": "ofl/bigshouldersdisplay/BigShouldersDisplay[wght].ttf",
@@ -884,7 +884,7 @@
   "20": "Newsreader|normal|400",
   "21": "Archivo Black|normal|400",
   "22": "Anton|normal|400",
-  "23": "Big Shoulders Display|normal|400",
+  "23": "Big Shoulders Display|normal|700",
   "24": "Oswald|normal|400",
   "25": "Rubik Mono One|normal|400",
   "26": "Bungee|normal|400",

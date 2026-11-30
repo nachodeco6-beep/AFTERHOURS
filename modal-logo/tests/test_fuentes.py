@@ -156,7 +156,7 @@ class Manifiesto(unittest.TestCase):
         self.assertEqual(c[self.m["pares"]["6"]] | {}, c["Fraunces|normal|900|SOFT=100"])
         self.assertEqual(c["Fraunces|normal|900|SOFT=100"]["ejes"], {"SOFT": 100.0})
         self.assertEqual(c[self.m["pares"]["7"]]["peso"], 600)
-        self.assertEqual(c[self.m["pares"]["23"]]["peso"], 400)   # Santino, 28/11: el del catalogo
+        self.assertEqual(c[self.m["pares"]["23"]]["peso"], 700)   # Nacho, 29/11: el peso del catalogo es el que carga la web
         self.assertEqual(c[self.m["pares"]["5"]]["licencia"], "Apache-2.0")
 
     def test_style_parsing_of_the_builder(self):

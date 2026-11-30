@@ -47,7 +47,7 @@ export const TYPE_PAIRS: TypePair[] = [
   { id: 20, display: { family: 'Newsreader', kind: 'serif' }, text: { family: 'Inter', kind: 'sans' }, category: 'Editorial', tags: ['literario', 'periodismo', 'sobrio'], nacho: false },
   { id: 21, display: { family: 'Archivo Black', kind: 'sans' }, text: { family: 'IBM Plex Mono', kind: 'mono' }, category: 'Urbano', tags: ['brutalista', 'techno', 'crudo'], nacho: false },
   { id: 22, display: { family: 'Anton', kind: 'sans' }, text: { family: 'Space Mono', kind: 'mono' }, category: 'Urbano', tags: ['póster', 'protesta', 'urbano'], nacho: false },
-  { id: 23, display: { family: 'Big Shoulders Display', kind: 'sans' }, text: { family: 'Inter Tight', kind: 'sans' }, category: 'Oscuro y cine', tags: ['industrial', 'nocturno', 'techno'], nacho: false },
+  { id: 23, display: { family: 'Big Shoulders Display', kind: 'sans', weight: 700 }, text: { family: 'Inter Tight', kind: 'sans' }, category: 'Oscuro y cine', tags: ['industrial', 'nocturno', 'techno'], nacho: false },
   { id: 24, display: { family: 'Oswald', kind: 'sans' }, text: { family: 'Roboto', kind: 'sans' }, category: 'Deporte', tags: ['deporte', 'urbano', 'gráfico'], nacho: false },
   { id: 25, display: { family: 'Rubik Mono One', kind: 'mono' }, text: { family: 'Rubik', kind: 'sans' }, category: 'Pop', tags: ['pop', 'gamer', 'juvenil'], nacho: false },
   { id: 26, display: { family: 'Bungee', kind: 'sans' }, text: { family: 'Work Sans', kind: 'sans' }, category: 'Urbano', tags: ['señalética', 'street', 'urbano'], nacho: false },

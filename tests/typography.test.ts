@@ -55,10 +55,11 @@ test('fonts already on the site are not requested again', () => {
   assert.equal(googleFontsUrl(byId(29)), 'https://fonts.googleapis.com/css2?family=Sora&family=Inter&display=swap')
 })
 
-test('display weights: Fraunces black with SOFT 100, Cinzel 600, the rest 400', () => {
+test('display weights: Fraunces black with SOFT 100, Cinzel 600, Big Shoulders 700 (Nacho, 29/11), the rest 400', () => {
   assert.deepEqual(fontCss(byId(6).display), { fontFamily: fontStack(byId(6).display), fontWeight: 900, fontVariationSettings: "'SOFT' 100" })
   assert.equal(fontCss(byId(7).display).fontWeight, 600)
-  const others = TYPE_PAIRS.filter((p) => p.id !== 6 && p.id !== 7)
+  assert.equal(fontCss(byId(23).display).fontWeight, 700)
+  const others = TYPE_PAIRS.filter((p) => p.id !== 6 && p.id !== 7 && p.id !== 23)
   assert.ok(others.every((p) => fontCss(p.display).fontWeight === 400 && fontCss(p.text).fontWeight === 400))
 })
 
