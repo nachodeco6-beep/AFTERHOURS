@@ -1,8 +1,23 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
-import type { Brandbook } from '../shared/types.ts'
-import { AiFailure, CLIENT_ID_KEY, generate, getClientId, getQuota, isUsableBrandbook, type AiTransport } from '../src/lib/aiApi.ts'
+import { readFileSync } from 'node:fs'
+import { mock, test } from 'node:test'
+import type { Brandbook, LogoRequest } from '../shared/types.ts'
+import {
+  AI_CLIENT_TIMEOUT_MS,
+  AiFailure,
+  CLIENT_ID_KEY,
+  generate,
+  generateLogo,
+  getClientId,
+  getQuota,
+  isUsableBrandbook,
+  LOGO_CLIENT_TIMEOUT_MS,
+  tokenVenceEn,
+  type AiTransport,
+} from '../src/lib/aiApi.ts'
+import { topeNodosDe } from '../src/lib/logoShape.ts'
 import type { KeyValue } from '../src/lib/saved.ts'
+import { LOGO_BRIEF, opcionReal } from './helpers.ts'
 
 // A fake Worker answer for the fetch fake below: these tests never call a model.
 const brandbook: Brandbook = {
@@ -201,4 +216,201 @@ test('getClientId replaces a stored value that is not a UUID', () => {
 
 test('without storage the id holds for the visit', () => {
   assert.equal(getClientId(null), getClientId(null))
+})
+
+// ─── generateLogo (W6 paso 12): POST /logo ──────────────────────────────────
+
+// Las opciones son símbolos reales de L0 ya procesados (tests/fixtures/logo_armado_entrada.json), puestos en la
+// respuesta de un fetch falso: ningún test llama a un modelo ni presenta esto como salida de uno.
+const TOKEN = 'v1.1893456000000.FIRMA-SECRETA-DE-PRUEBA-0123456789'
+const logoReq: LogoRequest = {
+  clientId: '123e4567-e89b-42d3-a456-426614174000',
+  turnstileToken: 'turnstile-de-prueba-777',
+  logo: LOGO_BRIEF,
+  logo_token: TOKEN,
+}
+const logoOk = { opciones: [opcionReal(0), opcionReal(1), opcionReal(2)], backend: 'modal', grillas: 1, remaining: 0, resetAt: '2026-12-01T09:00:00Z' }
+
+test('generateLogo posts clientId, turnstile token, logo and logo_token to /logo, with no query string', async () => {
+  const { fn, calls } = fakeFetch(respond(200, logoOk))
+  await generateLogo(logoReq, transport(fn))
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].url, 'http://ai.test/logo')
+  assert.equal(calls[0].init?.method, 'POST')
+  assert.deepEqual(JSON.parse(String(calls[0].init?.body)), logoReq)
+})
+
+test('a 200 with usable options resolves with them, the backend and the logo quota', async () => {
+  const { fn } = fakeFetch(respond(200, logoOk))
+  const res = await generateLogo(logoReq, transport(fn))
+  assert.deepEqual(res.opciones, logoOk.opciones)
+  assert.equal(res.backend, 'modal')
+  assert.equal(res.grillas, 1)
+  assert.equal(res.remaining, 0)
+  assert.equal(res.resetAt, '2026-12-01T09:00:00Z')
+})
+
+test('logo errors arrive with their own code: token, captcha, quota, global cap, no image, no model', async () => {
+  const cases: [number, string][] = [
+    [403, 'logo_token_invalid'],
+    [403, 'captcha_failed'],
+    [429, 'quota_exceeded'],
+    [429, 'global_limit'],
+    [502, 'ai_invalid_output'],
+    [503, 'ai_unavailable'],
+    [400, 'invalid_params'],
+  ]
+  for (const [status, code] of cases) {
+    const { fn } = fakeFetch(respond(status, { error: { code, message: 'x' }, remaining: 0, resetAt: '2026-12-01T09:00:00Z' }))
+    await assert.rejects(generateLogo(logoReq, transport(fn)), failsWith(code), `${status} ${code}`)
+  }
+})
+
+test('a logo quota error carries the logo remaining and resetAt', async () => {
+  const body = { error: { code: 'quota_exceeded', message: 'x' }, remaining: 0, resetAt: '2026-12-01T09:00:00Z' }
+  const { fn } = fakeFetch(respond(429, body))
+  await assert.rejects(generateLogo(logoReq, transport(fn)), (err: unknown) => {
+    assert.ok(err instanceof AiFailure)
+    assert.equal(err.remaining, 0)
+    assert.equal(err.resetAt, '2026-12-01T09:00:00Z')
+    return true
+  })
+})
+
+test('a connection error on /logo is network, and without a base URL nothing is fetched', async () => {
+  const { fn } = fakeFetch(new TypeError('fetch failed'))
+  await assert.rejects(generateLogo(logoReq, transport(fn)), failsWith('network'))
+  const sin = fakeFetch(respond(200, logoOk))
+  await assert.rejects(generateLogo(logoReq, transport(sin.fn, { baseUrl: null })), failsWith('not_configured'))
+  assert.equal(sin.calls.length, 0)
+})
+
+test('the logo request waits 100 s before timeout, not the 36 s of /generate', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const hanging = ((_url: unknown, init?: RequestInit) =>
+      new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))))) as typeof fetch
+    let outcome: unknown = 'pendiente'
+    const pending = generateLogo(logoReq, transport(hanging)).then(
+      () => (outcome = 'ok'),
+      (err: unknown) => (outcome = err),
+    )
+    assert.equal(LOGO_CLIENT_TIMEOUT_MS, 100_000)
+    mock.timers.tick(LOGO_CLIENT_TIMEOUT_MS - 1)
+    await new Promise((resolve) => setImmediate(resolve)) // setImmediate no está simulado: deja correr toda la cadena de promesas
+    assert.equal(outcome, 'pendiente', 'a los 99,999 s todavía espera')
+    assert.ok(LOGO_CLIENT_TIMEOUT_MS - 1 > AI_CLIENT_TIMEOUT_MS, 'y eso es mucho más que los 36 s de /generate')
+    mock.timers.tick(1)
+    await pending
+    assert.ok(failsWith('timeout')(outcome), 'a los 100 s, timeout')
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('LOGO_CLIENT_TIMEOUT_MS is longer than the Worker budget of /logo plus 5 s (read from wrangler.toml)', () => {
+  const toml = readFileSync(new URL('../worker-ai/wrangler.toml', import.meta.url), 'utf8')
+  const found = /^LOGO_TIMEOUT_BUDGET_MS\s*=\s*"(\d+)"/m.exec(toml)
+  assert.ok(found, 'LOGO_TIMEOUT_BUDGET_MS tiene que estar en worker-ai/wrangler.toml (no se asume su valor)')
+  const budget = Number(found[1])
+  assert.ok(budget >= 1_000, `presupuesto leído: ${budget} ms`)
+  assert.ok(LOGO_CLIENT_TIMEOUT_MS > budget + 5_000, `${LOGO_CLIENT_TIMEOUT_MS} ms tiene que ser mayor que ${budget} + 5.000 ms`)
+})
+
+test('a 200 the web cannot use is bad_response: no options, too many, a broken option, a missing quota', async () => {
+  const mutate = (over: Record<string, unknown>) => ({ ...logoOk, ...over })
+  const roto = (o: Record<string, unknown>) => ({ ...opcionReal(0), ...o })
+  const chica16 = opcionReal(0).chica['16']
+  const bad: [string, unknown][] = [
+    ['sin opciones', mutate({ opciones: [] })],
+    ['5 opciones', mutate({ opciones: [0, 1, 2, 0, 1].map((i) => opcionReal(i as 0 | 1 | 2)) })],
+    ['opciones que no son una lista', mutate({ opciones: 'rayo' })],
+    ['dhash roto', mutate({ opciones: [roto({ dhash: 'xyz' })] })],
+    ['caso desconocido', mutate({ opciones: [roto({ caso: 'redondo' })] })],
+    ['sin versión chica de 32', mutate({ opciones: [roto({ chica: { '16': chica16 } })] })],
+    ['SVG que no es editable (tiene un <image>)', mutate({ opciones: [roto({ svg: opcionReal(0).svg.replace('<g ', '<image href="x"/><g ') })] })],
+    ['SVG que no es negro', mutate({ opciones: [roto({ svg: opcionReal(0).svg.replace(/fill="#000000"/g, 'fill="#ff0000"') })] })],
+    [
+      'SVG chico con otro trazo',
+      mutate({ opciones: [roto({ chica: { ...opcionReal(0).chica, '16': { ...chica16, svg: chica16.svg.replace('stroke="#000000"', 'stroke="#123456"') } } })] }),
+    ],
+    ['backend desconocido', mutate({ backend: 'gpu-de-un-amigo' })],
+    ['grillas desconocidas', mutate({ grillas: 3 })],
+    ['sin remaining', mutate({ remaining: undefined })],
+  ]
+  for (const [que, body] of bad) {
+    const { fn } = fakeFetch(respond(200, body))
+    await assert.rejects(generateLogo(logoReq, transport(fn)), failsWith('bad_response'), que)
+  }
+})
+
+test('the node cap follows the logo: simple + clean 330, simple + rough 1,000, detailed none', () => {
+  assert.equal(topeNodosDe({ detail: 'simple', texture: 'clean' }), 330)
+  assert.equal(topeNodosDe({ detail: 'simple', texture: 'rough' }), 1_000)
+  assert.equal(topeNodosDe({ detail: 'detailed', texture: 'clean' }), null)
+  assert.equal(topeNodosDe({ detail: 'detailed', texture: 'rough' }), null)
+})
+
+test('an option over the node cap of its logo is bad_response', async () => {
+  // la opción real de 269 nodos pasa con el tope de simple + clean (330) y no con un logo que pida menos nodos de los que trae
+  const { fn: ok } = fakeFetch(respond(200, { ...logoOk, opciones: [opcionReal(2)] }))
+  await generateLogo(logoReq, transport(ok))
+  // el mismo SVG con 1 nodo de más que el tope no se puede fabricar sin escribir un SVG a mano: se prueba con el tope real
+  // sobre un SVG que repite el path hasta pasar de 330 nodos (misma estructura, ids correlativos)
+  const s = opcionReal(0).svg
+  const path = /<path id="ah-simbolo-01"[^>]*\/>/.exec(s)![0]
+  const extra = Array.from({ length: 3 }, (_, i) => path.replace('ah-simbolo-01', `ah-simbolo-0${i + 2}`)).join('\n    ')
+  const pesado = s.replace(path, `${path}\n    ${extra}`)
+  const { fn } = fakeFetch(respond(200, { ...logoOk, opciones: [opcionReal(0, { svg: pesado })] }))
+  await assert.rejects(generateLogo(logoReq, transport(fn)), failsWith('bad_response'), '4 copias de 182 nodos pasan de 330')
+  // con detail detailed no hay tope
+  const detailed = { ...logoReq, logo: { ...LOGO_BRIEF, detail: 'detailed' as const } }
+  const { fn: libre } = fakeFetch(respond(200, { ...logoOk, opciones: [opcionReal(0, { svg: pesado })] }))
+  await generateLogo(detailed, transport(libre))
+})
+
+test('tokenVenceEn reads the expiry of a logo_token without verifying it', () => {
+  assert.equal(tokenVenceEn('v1.1893456000000.abc'), 1_893_456_000_000)
+  assert.equal(tokenVenceEn(TOKEN), 1_893_456_000_000)
+  for (const malo of ['', 'v1', 'v2.1893456000000.abc', 'v1.mañana.abc', 'v1.-5.abc', 'v1..abc', 'v1.1893456000000', 'x']) {
+    assert.equal(tokenVenceEn(malo), null, JSON.stringify(malo))
+  }
+})
+
+test('the logo_token never appears in a URL or in any console output, in success or in any failure', async () => {
+  const salidas: string[] = []
+  for (const m of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+    mock.method(console, m, (...args: unknown[]) => void salidas.push(args.map((a) => (a instanceof Error ? `${a.message} ${a.stack}` : JSON.stringify(a))).join(' ')))
+  }
+  try {
+    const respuestas: (Response | Error)[] = [
+      respond(200, logoOk),
+      respond(403, { error: { code: 'logo_token_invalid', message: 'x' } }),
+      respond(429, { error: { code: 'quota_exceeded', message: 'x' }, remaining: 0, resetAt: null }),
+      respond(502, { error: { code: 'ai_invalid_output', message: 'x' } }),
+      respond(200, { ...logoOk, opciones: [] }),
+      respond(200, undefined),
+      new TypeError(`fetch failed ${logoReq.turnstileToken}`),
+    ]
+    const urls: string[] = []
+    let cuerpos = 0
+    for (const r of respuestas) {
+      const { fn, calls } = fakeFetch(r)
+      await generateLogo(logoReq, transport(fn)).catch(() => undefined)
+      for (const c of calls) {
+        urls.push(c.url)
+        if (String(c.init?.body).includes(TOKEN)) cuerpos++
+      }
+    }
+    assert.equal(urls.length, respuestas.length)
+    assert.equal(cuerpos, respuestas.length, 'el token sí va en el cuerpo de cada pedido (si no, este test pasaría por construcción)')
+    for (const url of urls) {
+      assert.ok(!url.includes(TOKEN) && !url.includes('FIRMA-SECRETA') && !url.includes(logoReq.turnstileToken), `URL: ${url}`)
+      assert.equal(new URL(url).search, '', 'sin query string')
+    }
+    const todo = salidas.join('\n')
+    assert.ok(!todo.includes('FIRMA-SECRETA') && !todo.includes(logoReq.turnstileToken), 'nada en console.*')
+  } finally {
+    mock.restoreAll()
+  }
 })

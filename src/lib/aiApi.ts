@@ -4,9 +4,10 @@
  * tested without a browser and without the Worker. Reading the env is
  * aiConfig.ts's job; this file never touches import.meta.env.
  */
-import type { AiErrorBody, AiErrorCode, Brandbook, GenerateRequest, GenerateResponse, QuotaInfo } from '../../shared/types.ts'
+import type { AiErrorBody, AiErrorCode, Brandbook, GenerateRequest, GenerateResponse, LogoRequest, LogoResponse, QuotaInfo } from '../../shared/types.ts'
 import { MOODS, type Mood } from '../data/moods.ts'
 import { PALETTES } from '../data/palettes.ts'
+import { leerOpcion, opcionEditable } from './logoShape.ts'
 import { pairById } from './pairing.ts'
 import type { KeyValue } from './saved.ts'
 
@@ -16,6 +17,13 @@ import type { KeyValue } from './saved.ts'
  * just a little longer before giving up.
  */
 export const AI_CLIENT_TIMEOUT_MS = 36_000
+
+/**
+ * /logo is synchronous with a Worker budget of 90 s (LOGO_TIMEOUT_BUDGET_MS, worker-ai/wrangler.toml) and holds the
+ * reservation for 120 s: the client waits longer than the budget, with a margin (PROVISIONAL, Claude, 30/11).
+ * tests/aiApi.test.ts reads the budget from the toml and fails if this isn't above it by 5 s.
+ */
+export const LOGO_CLIENT_TIMEOUT_MS = 100_000
 
 export type AiFailureCode = AiErrorCode | 'network' | 'bad_response' | 'not_configured' | 'timeout'
 
@@ -157,6 +165,51 @@ export async function generate(req: GenerateRequest, t: AiTransport, signal?: Ab
   }
   if (body.fuera_de_tema === true) return body as unknown as GenerateResponse
   throw new AiFailure('bad_response')
+}
+
+/**
+ * The options /logo answers, or null if the web can't use them. The Worker already guarantees all of this, so a
+ * failure here means the contract broke: it is a bad_response, never a silent fix. Every SVG has to open in the
+ * editor (svg_editable, black, inside the node cap of its logo), and 1 to 4 options come with the logo quota.
+ */
+function usableLogoResponse(body: Record<string, unknown>, logo: LogoRequest['logo']): LogoResponse | null {
+  const raw = body.opciones
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 4) return null
+  const opciones = raw.map(leerOpcion)
+  if (opciones.some((o) => o === null || !opcionEditable(o, logo))) return null
+  if (body.backend !== 'workers-ai' && body.backend !== 'modal') return null
+  if (body.grillas !== 1 && body.grillas !== 2) return null
+  if (typeof body.remaining !== 'number' || !(str(body.resetAt) || body.resetAt === null)) return null
+  return { opciones: opciones as LogoResponse['opciones'], backend: body.backend, grillas: body.grillas, remaining: body.remaining, resetAt: body.resetAt }
+}
+
+/**
+ * One logo: the options for the `logo` of a brandbook. The logo_token goes in the body, like everything else of the
+ * request: never in the URL. Every call needs a fresh turnstileToken. remaining/resetAt of the answer (and of its
+ * errors) are the logo quota, not the text one.
+ */
+export async function generateLogo(req: LogoRequest, t: AiTransport, signal?: AbortSignal): Promise<LogoResponse> {
+  const res = await request(
+    '/logo',
+    { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(req) },
+    { ...t, timeoutMs: t.timeoutMs ?? LOGO_CLIENT_TIMEOUT_MS },
+    signal,
+  )
+  if (!res.ok) throw await failureOf(res)
+  const body: unknown = await res.json().catch(() => null)
+  const usable = isObj(body) ? usableLogoResponse(body, req.logo) : null
+  if (!usable) throw new AiFailure('bad_response')
+  return usable
+}
+
+/**
+ * When a logo_token expires (ms since epoch), read from the token itself: `v1.<expiry in ms>.<HMAC>`. The web can't
+ * verify the signature (that is the Worker's), so this is only to know early that asking again would be refused.
+ * Null if it doesn't look like a token.
+ */
+export function tokenVenceEn(token: string): number | null {
+  const m = /^v1\.([0-9]{1,15})\.[^.]+$/.exec(token)
+  return m ? Number(m[1]) : null
 }
 
 /** The attempts left, without spending one. */
