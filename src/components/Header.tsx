@@ -16,9 +16,9 @@ function ViewSwitch({ plantaOpen, onPlanta }: { plantaOpen: boolean; onPlanta: (
       <button type="button" aria-pressed={!plantaOpen} className={`${base} ${plantaOpen ? 'text-mute hover:text-bone' : 'bg-acid text-ink'}`}>
         Página
       </button>
-      <button type="button" aria-pressed={plantaOpen} onClick={onPlanta} className={`${base} ${plantaOpen ? 'bg-acid text-ink' : 'text-mute hover:text-bone'}`}>
+      <button type="button" aria-pressed={plantaOpen} aria-label="Planta" onClick={onPlanta} className={`${base} ${plantaOpen ? 'bg-acid text-ink' : 'text-mute hover:text-bone'}`}>
         <PlanIcon />
-        Planta
+        <span className="max-[360px]:hidden">Planta</span>
       </button>
     </div>
   )
