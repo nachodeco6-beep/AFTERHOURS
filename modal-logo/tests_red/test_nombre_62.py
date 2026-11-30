@@ -62,14 +62,14 @@ class Las62Titulares(unittest.TestCase):
                                                          "avance": p["metricas"]["avance"], "ejes": p["fuente"]["ejes"]}
             status, p = N.atender_nombre(json.dumps({"par": int(par), "texto": TEXTO_ES,
                                                      "tratamiento": "titulo-normal"}).encode(), manifiesto, destino)
-            fila["ñandú_café"] = "ok" if status == 200 else p["detalle"]
+            fila["ñandú_café"] = "ok" if status == 200 else p["faltan"]
             if status != 200:
-                sin_es[fila["corte"]] = p["detalle"]
+                sin_es[fila["corte"]] = p["faltan"]
             detalle.append(fila)
         print(f"62 pares x 7 tratamientos con {TEXTO!r}: ok", flush=True)
         print(f"cortes sin algun caracter de {TEXTO_ES!r}: {len(sin_es)}", flush=True)
-        for corte, detalle_error in sorted(sin_es.items()):
-            print(f"  {corte}: {detalle_error}", flush=True)
+        for corte, faltan in sorted(sin_es.items()):
+            print(f"  {corte}: faltan {faltan}", flush=True)
         salida = os.environ.get("AH_SALIDA")
         if salida:
             Path(salida).parent.mkdir(parents=True, exist_ok=True)

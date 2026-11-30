@@ -2,17 +2,19 @@
 la titular del par, el kerning de la fuente y el espaciado de `tratamiento_texto`. Sin modal ni fastapi.
 
     cuerpo {"par": int, "texto": str, "tratamiento": uno de los 7 de P8}
-      -> texto: NFC, trim, 1 a 40 caracteres, sin caracteres de control
-      -> MAYUSCULAS / minusculas / Titulo segun el tratamiento
+      -> texto: NFC, trim, 1 a 40 caracteres, sin caracteres de control ni de formato invisible (Cc y Cf)
+      -> MAYUSCULAS / minusculas / Titulo segun el tratamiento (y otra vez el tope de 40: la caja puede alargar)
       -> HarfBuzz con la fuente del par (fuentes.py): kern siempre; con espaciado != 0, sin liga/clig/dlig/hlig (CSS)
-      -> espaciado entre glifos: el glifo i se corre i * tracking (n glifos suman (n - 1) * tracking)
+      -> espaciado entre clusters: los glifos del cluster k se corren k * tracking (n clusters suman (n - 1) * tracking);
+         una letra y sus marcas combinantes son un solo cluster
       -> un `d` por glifo en 1000 unidades por em, y hacia abajo, linea de base en y = 0, x = 0 al inicio
 
 Espaciado (V5-N, Nacho, 25/11; PROVISIONAL): ajustado -0,02 em, normal 0, amplio +0,12 em. Cuando el paso 11 cree
 shared/ai/logo_plantillas.json, se le suma la paridad con ESPACIADO_EM.
 
-Titulo (Santino, 28/11; PROVISIONAL hasta Nacho): por palabra separada por espacios, la primera letra en mayuscula y el
-resto como vino; si el nombre entero esta en mayusculas, primera mayuscula y resto minuscula.
+Titulo (Santino, 28/11 y 29/11; PROVISIONAL hasta Nacho): por palabra, separada por espacios Unicode (el duro tambien) o
+guiones, la primera letra en titlecase Unicode (ß -> Ss, ﬁ -> Fi) y el resto como vino; si el nombre entero esta en
+mayusculas (la ß no cuenta como minuscula), primera en titlecase y resto minuscula. El apostrofo no separa.
 
 fill-rule nonzero: las fuentes variables tienen contornos superpuestos y evenodd los ahuecaria.
 
@@ -20,13 +22,15 @@ Errores del pedido (ErrorPedido -> 400), ademas de los de pedidos.py:
     par             el par no esta en el manifiesto
     tratamiento     fuera de los 7
     texto_vacio     vacio despues del trim
-    texto_largo     mas de MAX_TEXTO caracteres despues del trim
-    texto_control   un caracter de control (categoria Cc)
-    glifo_faltante  la fuente no tiene algun caracter del texto ya transformado
+    texto_largo     mas de MAX_TEXTO caracteres despues del trim, o despues de aplicar la caja
+    texto_control   un caracter de control o de formato invisible (categorias Cc y Cf)
+    glifo_faltante  la fuente no tiene algun caracter del texto ya transformado; los caracteres van en `faltan`, no en
+                    `detalle` (el texto del usuario no se repite en mensajes)
 Una fuente que no se puede usar (fuentes.FuenteNoDisponible) es un error nuestro: se lanza (500).
 """
 
 import importlib.metadata
+import re
 import time
 import unicodedata
 
@@ -44,6 +48,7 @@ UNIDADES_EM = 1000
 ESPACIADO_EM = {"ajustado": -0.02, "normal": 0.0, "amplio": 0.12}   # V5-N, PROVISIONAL
 CAJAS = ("mayusculas", "minusculas", "titulo")
 SIN_LIGADURAS = ("liga", "clig", "dlig", "hlig")
+SEPARADORES = re.compile(r"([\s-]+)")   # espacio Unicode (incluye el duro) y guion: separan palabras en Titulo
 FILL_RULE = "nonzero"
 PAQUETES = ("fonttools", "uharfbuzz")
 
@@ -60,16 +65,19 @@ def partes_tratamiento(tratamiento):
 
 
 def titulo(texto):
-    todo_mayusculas = texto == texto.upper() and texto != texto.lower()
+    # la ß no tiene mayuscula de una letra (upper() da SS): no cuenta como minuscula para "todo en mayusculas"
+    sin_eszett = texto.replace("ß", "")
+    todo_mayusculas = sin_eszett == sin_eszett.upper() and texto != texto.lower()
 
     def palabra(p):
         for i, c in enumerate(p):
             if c.isalpha():
                 resto = p[i + 1:]
-                return p[:i] + c.upper() + (resto.lower() if todo_mayusculas else resto)
+                return p[:i] + c.title() + (resto.lower() if todo_mayusculas else resto)
         return p
 
-    return " ".join(palabra(p) for p in texto.split(" "))
+    # split con grupo: [palabra, separador, palabra, ...]; los separadores quedan tal cual
+    return "".join(palabra(p) if i % 2 == 0 else p for i, p in enumerate(SEPARADORES.split(texto)))
 
 
 def aplicar_caja(texto, caja):
@@ -85,8 +93,8 @@ def aplicar_caja(texto, caja):
 def leer_texto(valor):
     """El texto del pedido: NFC, sin caracteres de control (antes del trim), trim y de 1 a MAX_TEXTO caracteres."""
     texto = unicodedata.normalize("NFC", valor)
-    if any(unicodedata.category(c) == "Cc" for c in texto):
-        raise ErrorPedido("texto_control", "el texto tiene caracteres de control")
+    if any(unicodedata.category(c) in ("Cc", "Cf") for c in texto):
+        raise ErrorPedido("texto_control", "el texto tiene caracteres de control o de formato invisible")
     texto = texto.strip()
     if not texto:
         raise ErrorPedido("texto_vacio", "el texto esta vacio")
@@ -172,20 +180,24 @@ def dar_forma(fuente, texto, espaciado_em):
               for i, p in zip(buf.glyph_infos, buf.glyph_positions)]
     faltan = sorted({texto[c] for g, c, *_ in glifos if g == 0})
     if faltan:
-        raise ErrorPedido("glifo_faltante", f"la fuente {fuente.corte['familia']} no tiene {faltan}")
+        raise ErrorPedido("glifo_faltante", f"la fuente {fuente.corte['familia']} no tiene {len(faltan)} de los "
+                                            f"caracteres del texto", {"faltan": faltan})
     return glifos
 
 
 def posiciones(fuente, glifos, espaciado_em):
-    """(xs, avance) sin redondear, en unidades de salida: x_i = (pluma_i + x_offset_i) * s + i * tracking y
-    avance = pluma_final * s + (n - 1) * tracking."""
+    """(xs, avance) sin redondear, en unidades de salida: x_i = (pluma_i + x_offset_i) * s + k_i * tracking y
+    avance = pluma_final * s + (n - 1) * tracking, con k_i el indice del cluster del glifo i y n la cantidad de
+    clusters. Los glifos de un mismo cluster (una letra y sus marcas combinantes) se espacian como uno solo."""
     s = UNIDADES_EM / fuente.upem
     tracking = espaciado_em * UNIDADES_EM
+    clusters = {}
     xs, pluma = [], 0
-    for i, (_, _, x_advance, x_offset, _) in enumerate(glifos):
-        xs.append((pluma + x_offset) * s + i * tracking)
+    for _, cluster, x_advance, x_offset, _ in glifos:
+        k = clusters.setdefault(cluster, len(clusters))
+        xs.append((pluma + x_offset) * s + k * tracking)
         pluma += x_advance
-    return xs, pluma * s + (len(glifos) - 1) * tracking
+    return xs, pluma * s + (len(clusters) - 1) * tracking
 
 
 def _r(v):
@@ -232,6 +244,9 @@ def nombre(par, clave, corte, texto, tratamiento, directorio=None):
     caja, espaciado = partes_tratamiento(tratamiento)
     fuente = F.abrir(clave, corte, directorio)
     transformado = aplicar_caja(texto, caja)
+    if len(transformado) > MAX_TEXTO:   # ß -> SS, ﬄ -> FFL, İ -> i + punto: la caja puede alargar el texto
+        raise ErrorPedido("texto_largo", f"el texto mide {len(transformado)} caracteres despues de aplicar la caja "
+                                         f"(maximo {MAX_TEXTO})")
     resultado = contornos(fuente, transformado, espaciado)
     return {"par": par,
             "fuente": {"familia": corte["familia"], "archivo": corte["ruta"].rsplit("/", 1)[1], "ruta": corte["ruta"],

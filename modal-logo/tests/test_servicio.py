@@ -79,6 +79,16 @@ class LeerJson(unittest.TestCase):
         self.assertEqual(codigo(pedidos.leer_json, b'"prompt"'), "no_objeto")
 
 
+class CodigoLog(unittest.TestCase):
+    def test_only_campo_extra_loses_the_key_and_everything_else_is_as_is(self):
+        self.assertEqual(pedidos.codigo_log("campo_extra:MARCA_SECRETA"), "campo_extra")
+        self.assertEqual(pedidos.codigo_log("campo_extra:"), "campo_extra")
+        for codigo_ in ("campo_extra", "falta:prompt", "tipo:par", "json", "prompt_largo", "glifo_faltante", None):
+            self.assertEqual(pedidos.codigo_log(codigo_), codigo_)
+        e = pedidos.ErrorPedido("campo_extra:x", "campo desconocido 'x'")
+        self.assertEqual(e.respuesta()["error"], "campo_extra:x")   # la respuesta no cambia
+
+
 class LeerGenerar(unittest.TestCase):
     def test_the_prompt_is_required_and_alone(self):
         self.assertEqual(codigo(pedidos.leer_generar, {}), "falta:prompt")

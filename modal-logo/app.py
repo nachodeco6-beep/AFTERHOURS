@@ -112,11 +112,12 @@ def _log(evento, **datos):
 @app.function(image=imagen_procesar, cpu=CPU_PROCESAR, memory=MEMORIA_PROCESAR, timeout=TIMEOUT_PROCESAR)
 @modal.fastapi_endpoint(method="POST", requires_proxy_auth=True)
 async def procesar(request: Request):
-    from afterhours_logo import servicio
+    from afterhours_logo import pedidos, servicio
 
     inicio = time.perf_counter()
     status, payload = servicio.atender_procesar(await request.body())
-    _log("procesar", status=status, error=payload.get("error"), entregables=payload.get("entregables"),
+    _log("procesar", status=status, error=pedidos.codigo_log(payload.get("error")),
+         entregables=payload.get("entregables"),
          ms=round((time.perf_counter() - inicio) * 1000, 1))
     return JSONResponse(payload, status_code=status)
 
@@ -125,10 +126,11 @@ async def procesar(request: Request):
 @modal.fastapi_endpoint(method="POST", requires_proxy_auth=True)
 async def nombre(request: Request):
     from afterhours_logo import nombre as N
+    from afterhours_logo import pedidos
 
     inicio = time.perf_counter()
     status, payload = N.atender_nombre(await request.body())
-    _log("nombre", status=status, error=payload.get("error"), par=payload.get("par"),
+    _log("nombre", status=status, error=pedidos.codigo_log(payload.get("error")), par=payload.get("par"),
          tratamiento=payload.get("tratamiento"), glifos=len(payload["glifos"]) if status == 200 else None,
          ms=round((time.perf_counter() - inicio) * 1000, 1))
     return JSONResponse(payload, status_code=status)
@@ -159,7 +161,7 @@ class FluxSchnell:
         try:
             prompt = pedidos.leer_generar(pedidos.leer_json(await request.body()))
         except pedidos.ErrorPedido as e:
-            _log("generar", status=400, error=e.codigo)
+            _log("generar", status=400, error=pedidos.codigo_log(e.codigo))
             return JSONResponse(e.respuesta(), status_code=400)
         self.llamadas += 1
         seed = secrets.randbits(31)

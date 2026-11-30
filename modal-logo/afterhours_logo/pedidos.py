@@ -21,13 +21,25 @@ CAMPOS_GENERAR = ("prompt",)
 
 
 class ErrorPedido(ValueError):
-    def __init__(self, codigo, detalle):
+    """`datos` (opcional): campos que van aparte en la respuesta 400 (por ejemplo `faltan`). No entran en el mensaje de
+    la excepcion ni en el `detalle`: lo que viene del usuario va ahi y no en el texto."""
+
+    def __init__(self, codigo, detalle, datos=None):
         super().__init__(f"{codigo}: {detalle}")
         self.codigo = codigo
         self.detalle = detalle
+        self.datos = dict(datos or {})
 
     def respuesta(self):
-        return {"error": self.codigo, "detalle": self.detalle}
+        return {"error": self.codigo, "detalle": self.detalle, **self.datos}
+
+
+def codigo_log(codigo):
+    """El codigo de error tal como va al log: `campo_extra:<clave>` pierde la clave (la pone el cliente) y el resto
+    queda igual. La respuesta HTTP sigue llevando el codigo completo."""
+    if isinstance(codigo, str) and codigo.startswith("campo_extra:"):
+        return "campo_extra"
+    return codigo
 
 
 def leer_json(cuerpo, maximo=MAX_CUERPO):

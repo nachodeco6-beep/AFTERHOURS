@@ -7,6 +7,8 @@ Glifos (en milesimas de em, multiplicadas por upem / 1000 y redondeadas, como gu
     O           dos cajas superpuestas con el mismo sentido (50-400 y 250-600): con evenodd el medio queda hueco
     space       sin contornos, avance 250
 Kerning: `pos A V <kern>` en GPOS. Sin X ni z (para glifo_faltante). `ejes`: fvar sin gvar (solo rangos).
+`ligaduras`: los tags (liga, clig, dlig, hlig) que reciben `sub f i by f_i`. `offsets`: {"H": (x, y)} agrega un
+`pos H <x y 0 0>` (offset de GPOS que no mueve la pluma), en milesimas de em como todo lo demas.
 `sin_cmap` saca caracteres del cmap; `cap_os2` y `x_os2` van a OS/2 (el respaldo del alto medido).
 """
 
@@ -28,7 +30,8 @@ AVANCES = {".notdef": 500, "space": 250, "A": 600, "V": 600, "H": 600, "x": 500,
            "O": 650}
 
 
-def construir(upem=1000, kern=-100, ejes=None, italic_angle=0.0, sin_cmap=(), cap_os2=700, x_os2=500):
+def construir(upem=1000, kern=-100, ejes=None, italic_angle=0.0, sin_cmap=(), cap_os2=700, x_os2=500,
+              ligaduras=("liga",), offsets=None):
     k = upem / 1000
 
     def u(v):
@@ -57,10 +60,11 @@ def construir(upem=1000, kern=-100, ejes=None, italic_angle=0.0, sin_cmap=(), ca
     fb.setupPost(italicAngle=italic_angle)
     if ejes:
         fb.setupFvar(axes=[(tag, mn, df, mx, tag) for tag, (mn, df, mx) in ejes.items()], instances=[])
+    posiciones = "".join(f" pos {g} <{u(x)} {u(y)} 0 0>;" for g, (x, y) in (offsets or {}).items())
+    sustituciones = "".join(f"feature {tag} {{ sub f i by f_i; }} {tag};\n" for tag in ligaduras)
     addOpenTypeFeaturesFromString(fb.font, f"""languagesystem DFLT dflt;
-feature kern {{ pos A V {u(kern)}; }} kern;
-feature liga {{ sub f i by f_i; }} liga;
-""")
+feature kern {{ pos A V {u(kern)};{posiciones} }} kern;
+{sustituciones}""")
     buf = io.BytesIO()
     fb.save(buf)
     return buf.getvalue()

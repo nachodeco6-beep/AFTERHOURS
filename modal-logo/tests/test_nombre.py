@@ -13,6 +13,7 @@ import tempfile
 import unicodedata
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import resvg_py
@@ -133,6 +134,18 @@ class Tratamientos(unittest.TestCase):
             with self.subTest(entrada=entrada):
                 self.assertEqual(N.aplicar_caja(entrada, "titulo"), salida)
 
+    def test_titulo_hyphens_nbsp_and_unicode_titlecase(self):
+        # S6 (Santino, 29/11): el guion y el espacio duro tambien separan palabras; la primera letra en titlecase
+        # Unicode; la ß no cuenta como minuscula para decidir "todo en mayusculas"; el apostrofo no separa.
+        casos = {"JEAN-LUC": "Jean-Luc", "afterhour-bar": "Afterhour-Bar", "Jean-Luc": "Jean-Luc",
+                 "AFTERHOUR-BAR": "Afterhour-Bar", "co-op bar": "Co-Op Bar", "-bar": "-Bar", "a--b": "A--B",
+                 "mi tienda": "Mi Tienda", "MI TIENDA": "Mi Tienda",
+                 "ßeta": "Sseta", "ﬁn": "Fin", "ǆep": "ǅep", "STRAßE": "Straße", "straße": "Straße",
+                 "l'atelier": "L'atelier", "L'ATELIER": "L'atelier", "O'CONNOR": "O'connor", "O'Connor": "O'Connor"}
+        for entrada, salida in casos.items():
+            with self.subTest(entrada=entrada):
+                self.assertEqual(N.aplicar_caja(entrada, "titulo"), salida)
+
     def test_upper_and_lower(self):
         self.assertEqual(N.aplicar_caja("Ñandú café", "mayusculas"), "ÑANDÚ CAFÉ")
         self.assertEqual(N.aplicar_caja("Ñandú CAFÉ", "minusculas"), "ñandú café")
@@ -151,11 +164,35 @@ class Texto(unittest.TestCase):
 
     def test_empty_and_control(self):
         for valor, codigo in (("", "texto_vacio"), ("   ", "texto_vacio"), ("a\nb", "texto_control"),
-                              ("\tab", "texto_control"), ("ab\n", "texto_control"), ("a\x00", "texto_control")):
+                              ("\tab", "texto_control"), ("ab\n", "texto_control"), ("a\x00", "texto_control"),
+                              # S4: los de formato invisible (categoria Cf) son de control tambien
+                              ("​", "texto_control"), ("﻿", "texto_control"), ("­", "texto_control"),
+                              ("‍", "texto_control"), ("A​V", "texto_control"),
+                              ("  ​  ", "texto_control")):
             with self.subTest(valor=valor):
                 with self.assertRaises(ErrorPedido) as e:
                     N.leer_texto(valor)
                 self.assertEqual(e.exception.codigo, codigo)
+
+    def test_visible_unicode_still_enters(self):
+        self.assertEqual(N.leer_texto("Ñandú Café ß ǆ 中"), "Ñandú Café ß ǆ 中")
+
+    def test_the_limit_of_40_is_checked_again_after_the_case(self):
+        # S5: ß -> SS, ﬄ -> FFL, İ -> i + punto, y la primera ß de Titulo -> Ss: la caja puede alargar el texto
+        casos = [("ß" * 20, "mayusculas-normal", 200, 40), ("ß" * 21, "mayusculas-normal", 400, 42),
+                 ("İ" * 20, "minusculas-normal", 200, 40), ("İ" * 21, "minusculas-normal", 400, 42),
+                 ("ﬄ" * 13, "mayusculas-normal", 200, 39), ("ﬄ" * 14, "mayusculas-normal", 400, 42),
+                 ("ß" * 39, "titulo-normal", 200, 40), ("ß" * 40, "titulo-normal", 400, 41),
+                 ("a" * 40, "mayusculas-normal", 200, 40)]
+        for texto, tratamiento, esperado, largo in casos:
+            with self.subTest(texto=texto[:3], n=len(texto), tratamiento=tratamiento):
+                status, p = N.atender_nombre(cuerpo(par=2, texto=texto, tratamiento=tratamiento), directorio=FIXTURE_DIR)
+                self.assertEqual(status, esperado, p if status != 200 else None)
+                if esperado == 200:
+                    self.assertEqual((len(p["texto"]), len(p["glifos"])), (largo, largo))
+                else:
+                    self.assertEqual(p, {"error": "texto_largo", "detalle": f"el texto mide {largo} caracteres despues "
+                                                                              f"de aplicar la caja (maximo 40)"})
 
 
 class Pedido(unittest.TestCase):
@@ -256,6 +293,60 @@ class Espaciado(Sintetica):
             with self.subTest(em=em):
                 self.assertEqual([g["texto"] for g in N.contornos(f, "fi", em)["glifos"]], ["f", "i"])
 
+    def test_clig_is_also_off_with_spacing(self):
+        # P6: `clig` esta prendida por defecto en HarfBuzz: sin apagarla, la ligadura sobreviviria al espaciado
+        _, _, f = self.fuente(ligaduras=("clig",))
+        self.assertEqual([g["texto"] for g in N.contornos(f, "fi", 0.0)["glifos"]], ["fi"])
+        for em in (0.12, -0.02):
+            with self.subTest(em=em):
+                self.assertEqual([g["texto"] for g in N.contornos(f, "fi", em)["glifos"]], ["f", "i"])
+
+    def test_the_four_optional_ligatures_are_switched_off_explicitly_and_only_with_spacing(self):
+        # P6: HarfBuzz trae `dlig` y `hlig` apagadas por defecto, asi que el comportamiento no distingue "apagada por
+        # nosotros" de "apagada por defecto": se controla lo que se le pasa a hb.shape (espia, el real corre igual).
+        _, _, f = self.fuente()
+        apagadas = {"liga": False, "clig": False, "dlig": False, "hlig": False}
+        for em, esperado in ((0.0, {}), (0.12, apagadas), (-0.02, apagadas)):
+            with self.subTest(em=em), mock.patch.object(N.hb, "shape", wraps=N.hb.shape) as espia:
+                N.dar_forma(f, "fi", em)
+                self.assertEqual(espia.call_count, 1)
+                features = espia.call_args.args[2]
+                self.assertIs(features["kern"], True)
+                self.assertEqual({k: v for k, v in features.items() if k != "kern"}, esperado)
+
+
+class EspaciadoPorCluster(unittest.TestCase):
+    """S3: el espaciado se suma por cluster, no por glifo. Una marca combinante (mismo cluster que su base) no recibe
+    espaciado propio. Con la Bodoni Moda Italic real del par 2 (el texto con marcas sin forma precompuesta)."""
+
+    def pedir(self, texto, tratamiento):
+        status, p = N.atender_nombre(cuerpo(par=2, texto=texto, tratamiento=tratamiento), directorio=FIXTURE_DIR)
+        self.assertEqual(status, 200, p)
+        return p
+
+    def test_a_mark_stays_on_its_base_and_the_advance_counts_clusters(self):
+        normal, amplio = self.pedir("H̃", "mayusculas-normal"), self.pedir("H̃", "mayusculas-amplio")
+        for p in (normal, amplio):
+            self.assertEqual([g["texto"] for g in p["glifos"]], ["H̃", "H̃"])   # dos glifos, un cluster
+        self.assertAlmostEqual(amplio["glifos"][1]["x"] - amplio["glifos"][0]["x"],
+                               normal["glifos"][1]["x"] - normal["glifos"][0]["x"], delta=0.02)
+        self.assertAlmostEqual(amplio["glifos"][0]["x"], 0.0, delta=0.02)
+        self.assertAlmostEqual(amplio["metricas"]["avance"], normal["metricas"]["avance"], delta=0.02)   # 1 cluster: 0 huecos
+
+    def test_a_mark_in_the_middle_moves_with_its_base_and_the_next_letter_gets_one_gap(self):
+        n, a = self.pedir("BİR", "minusculas-normal"), self.pedir("BİR", "minusculas-ajustado")
+        self.assertEqual(n["texto"], "bi̇r")
+        self.assertEqual([g["texto"] for g in n["glifos"]], ["b", "i̇", "i̇", "r"])
+        desplazos = [round(ga["x"] - gn["x"], 2) for ga, gn in zip(a["glifos"], n["glifos"])]
+        # ajustado = -0,02 em = -20: b no se corre, la i y su marca -20 (un hueco), la r -40 (dos huecos: 3 clusters)
+        self.assertEqual(desplazos, [0.0, -20.0, -20.0, -40.0])
+        self.assertAlmostEqual(a["metricas"]["avance"] - n["metricas"]["avance"], -40.0, delta=0.02)
+
+    def test_two_clusters_one_with_a_mark_get_one_gap(self):
+        n, a = self.pedir("H̃H", "mayusculas-normal"), self.pedir("H̃H", "mayusculas-amplio")
+        self.assertEqual([round(ga["x"] - gn["x"], 2) for ga, gn in zip(a["glifos"], n["glifos"])], [0.0, 0.0, 120.0])
+        self.assertAlmostEqual(a["metricas"]["avance"] - n["metricas"]["avance"], 120.0, delta=0.02)
+
 
 class Geometria(Sintetica):
     def test_y_down_baseline_zero_and_exact_d(self):
@@ -279,6 +370,18 @@ class Geometria(Sintetica):
         m = N.contornos(f, "AV", 0.0)["metricas"]
         self.assertEqual(m, {"alto_mayuscula": 700, "altura_x": 500, "ascendente": 800, "descendente": 200,
                              "avance": 1100, "caja": [50, -700, 1050, 0]})
+
+    def test_x_and_y_offsets_of_the_font_move_the_glyph_its_outline_and_the_box(self):
+        # P6: H con un pos de (+30, +40) de GPOS (sube 40: en la salida, y hacia abajo, queda en -40)
+        _, _, f = self.fuente(offsets={"H": (30, 40)})
+        r = N.contornos(f, "AH", 0.0)
+        self.assertEqual([g["x"] for g in r["glifos"]], [0, 630])
+        self.assertEqual(r["glifos"][0]["d"], "M50 0 L50 -700 L550 -700 L550 0 Z")
+        self.assertEqual(r["glifos"][1]["d"], "M680 -40 L680 -740 L1180 -740 L1180 -40 Z")
+        self.assertEqual(r["metricas"]["caja"], [50, -740, 1180, 0])
+        self.assertEqual(r["metricas"]["avance"], 1200)   # el offset no mueve la pluma
+        # con espaciado se suma el hueco, no se pierde el offset
+        self.assertEqual([g["x"] for g in N.contornos(f, "AH", 0.12)["glifos"]], [0, 750])
 
     def test_box_is_the_union_when_a_later_glyph_goes_further_left(self):
         _, _, f = self.fuente(kern=-700)   # V empieza en x = -100: su tinta (-50 a 450) sale a la izquierda de la A
@@ -322,7 +425,21 @@ class Geometria(Sintetica):
         ok = N.atender_nombre(cuerpo(par=1, texto="x", tratamiento="minusculas-normal"), m, self.dir)
         self.assertEqual(ok[0], 200)
         mal = N.atender_nombre(cuerpo(par=1, texto="x", tratamiento="mayusculas-normal"), m, self.dir)
-        self.assertEqual(mal, (400, {"error": "glifo_faltante", "detalle": "la fuente Sintetica no tiene ['X']"}))
+        self.assertEqual(mal, (400, {"error": "glifo_faltante",
+                                     "detalle": "la fuente Sintetica no tiene 1 de los caracteres del texto",
+                                     "faltan": ["X"]}))
+
+    def test_missing_glyphs_go_in_their_own_field_and_never_in_the_detail(self):
+        # S1: el detalle es generico; los caracteres del usuario salen solo en `faltan`.
+        status, p = N.atender_nombre(cuerpo(par=2, texto="Patio 中秘中", tratamiento="titulo-normal"),
+                                     directorio=FIXTURE_DIR)
+        self.assertEqual(status, 400)
+        self.assertEqual(p["error"], "glifo_faltante")
+        self.assertEqual(p["faltan"], ["中", "秘"])
+        self.assertEqual(p["detalle"], "la fuente Bodoni Moda no tiene 2 de los caracteres del texto")
+        for c in "中秘":
+            self.assertNotIn(c, p["detalle"])
+        self.assertEqual(set(p), {"error", "detalle", "faltan"})
 
 
 class Bodoni(unittest.TestCase):

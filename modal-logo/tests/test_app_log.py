@@ -384,7 +384,8 @@ class AppLogSinDatosUsuario(unittest.TestCase):
                         f"generar 400 ({nombre_caso})",
                     )
                     registro = self._verificar_registro_unico(stdout, stderr, "generar", 400)
-                    self.assertEqual(registro["error"], codigo_esperado)
+                    # S2: el log lleva el codigo sin la clave del pedido (la respuesta lo lleva completo)
+                    self.assertEqual(registro["error"], codigo_esperado.split(":")[0])
 
     def test_procesar_200_y_400_no_loguean_cuerpo_imagen_marca_ni_payload(self):
         self.assertIs(sys.modules["afterhours_logo.pedidos"], pedidos)
@@ -476,9 +477,43 @@ class AppLogSinDatosUsuario(unittest.TestCase):
                 self.assertEqual(resp.content["error"], codigo)
                 self._verificar_sin_centinelas(out, err, av, [
                     ("marca", CENTINELA_MARCA[:20]), ("cuerpo", cuerpo.decode()),
-                    ("error_detalle", resp.content["detalle"])], f"nombre 400 ({codigo})")
+                    ("error_detalle", resp.content["detalle"]), ("caracter_faltante", "中")], f"nombre 400 ({codigo})")
                 reg = self._verificar_registro_unico(out, err, "nombre", 400)
                 self.assertEqual((reg["error"], reg["glifos"]), (codigo, None))
+                if codigo == "glifo_faltante":
+                    # S1: el caracter que falta sale en su campo, no en el detalle
+                    self.assertEqual(resp.content["faltan"], ["中"])
+                    self.assertNotIn("中", resp.content["detalle"])
+
+    def test_the_other_codes_with_a_field_name_keep_it_in_the_log(self):
+        """S2: solo `campo_extra:<clave>` pierde la clave; `falta:` y `tipo:` llevan nombres fijos y se loguean enteros."""
+        casos = [(json.dumps({"par": 2, "texto": 3, "tratamiento": "titulo-normal"}).encode(), "tipo:texto"),
+                 (json.dumps({"par": 2, "tratamiento": "titulo-normal"}).encode(), "falta:texto")]
+        with mock.patch.dict("os.environ", {"AH_FUENTES": str(FIXTURE_FUENTES)}), _cargar_app() as app_mod:
+            for cuerpo, codigo in casos:
+                with self.subTest(codigo=codigo):
+                    resp, out, err, av = _ejecutar_capturando(app_mod.nombre, _RequestFalso(cuerpo))
+                    self.assertEqual(resp.content["error"], codigo)
+                    self.assertEqual(self._verificar_registro_unico(out, err, "nombre", 400)["error"], codigo)
+
+    def test_campo_extra_keeps_the_key_out_of_the_log_in_every_endpoint(self):
+        """S2: el nombre de una clave extra viene del pedido: la respuesta lo puede llevar, el log no."""
+        generar = json.dumps({"prompt": CENTINELA_PROMPT, CENTINELA_MARCA: 1}).encode()
+        procesar = json.dumps({"imagen": GRILLA_B64, "detail": "simple", "texture": "clean", CENTINELA_MARCA: 1}).encode()
+        nombre = json.dumps({"par": 2, "texto": "ok", "tratamiento": "titulo-normal", CENTINELA_MARCA: 1}).encode()
+        with mock.patch.dict("os.environ", {"AH_FUENTES": str(FIXTURE_FUENTES)}), _cargar_app() as app_mod:
+            flux = app_mod.FluxSchnell()
+            _ejecutar_capturando(flux.cargar)
+            casos = [("generar", flux.generar, generar), ("procesar", app_mod.procesar, procesar),
+                     ("nombre", app_mod.nombre, nombre)]
+            for evento, funcion, cuerpo in casos:
+                with self.subTest(evento=evento):
+                    resp, out, err, av = _ejecutar_capturando(funcion, _RequestFalso(cuerpo))
+                    self.assertEqual(resp.status_code, 400)
+                    self.assertEqual(resp.content["error"], f"campo_extra:{CENTINELA_MARCA}")
+                    self._verificar_sin_centinelas(out, err, av, [("clave_extra", CENTINELA_MARCA)],
+                                                   f"{evento} con una clave de mas")
+                    self.assertEqual(self._verificar_registro_unico(out, err, evento, 400)["error"], "campo_extra")
 
 
 if __name__ == "__main__":
