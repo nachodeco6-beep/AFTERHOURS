@@ -167,7 +167,7 @@ def dibujar(fuente, gid, x0, y0):
 
 def dar_forma(fuente, texto, espaciado_em):
     """HarfBuzz sobre el texto ya transformado. [(gid, cluster, x_advance, x_offset, y_offset)] en unidades de la
-    fuente; ErrorPedido glifo_faltante si alguno es .notdef."""
+    fuente; ErrorPedido glifo_faltante si alguno es .notdef (con el cluster entero en `faltan`)."""
     buf = hb.Buffer()
     buf.add_codepoints([ord(c) for c in texto])
     buf.guess_segment_properties()
@@ -178,7 +178,9 @@ def dar_forma(fuente, texto, espaciado_em):
     hb.shape(fuente.hb_font, buf, features)
     glifos = [(i.codepoint, i.cluster, p.x_advance, p.x_offset, p.y_offset)
               for i, p in zip(buf.glyph_infos, buf.glyph_positions)]
-    faltan = sorted({texto[c] for g, c, *_ in glifos if g == 0})
+    inicios = sorted({c for _, c, *_ in glifos})   # donde empieza cada cluster; el siguiente marca donde termina
+    fin = {c: (inicios[i + 1] if i + 1 < len(inicios) else len(texto)) for i, c in enumerate(inicios)}
+    faltan = sorted({texto[c:fin[c]] for g, c, *_ in glifos if g == 0})
     if faltan:
         raise ErrorPedido("glifo_faltante", f"la fuente {fuente.corte['familia']} no tiene {len(faltan)} de los "
                                             f"caracteres del texto", {"faltan": faltan})

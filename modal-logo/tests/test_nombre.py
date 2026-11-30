@@ -441,6 +441,22 @@ class Geometria(Sintetica):
             self.assertNotIn(c, p["detalle"])
         self.assertEqual(set(p), {"error", "detalle", "faltan"})
 
+    def test_missing_cluster_goes_whole_into_faltan(self):
+        # P3: `faltan` lleva el cluster entero (la letra que falta con sus marcas combinantes), no solo su primer
+        # caracter; el limite de cada cluster sale de todos los clusters del texto, no solo de los que faltan.
+        casos = [("Patio 中́", ["中́"], 1),                   # cluster al final del texto
+                 ("Patio 中́a秘", ["中́", "秘"], 2),          # un cluster ok en el medio no entra en el primero
+                 ("中́ab中́", ["中́"], 1),              # repetido: una sola vez
+                 ("Pa秘́̂tio", ["秘́̂"], 1)]       # dos marcas sobre la misma base
+        for texto, faltan, cuantos in casos:
+            with self.subTest(texto=texto):
+                status, p = N.atender_nombre(cuerpo(par=2, texto=texto, tratamiento="minusculas-normal"),
+                                             directorio=FIXTURE_DIR)
+                self.assertEqual(status, 400)
+                self.assertEqual(p["error"], "glifo_faltante")
+                self.assertEqual(p["faltan"], faltan)
+                self.assertEqual(p["detalle"], f"la fuente Bodoni Moda no tiene {cuantos} de los caracteres del texto")
+
 
 class Bodoni(unittest.TestCase):
     def test_pair_2_uses_the_italic_file_and_pair_4_the_upright(self):
