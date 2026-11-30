@@ -17,6 +17,8 @@ import { DEFAULT_FORMAT, FORMAT_ORDER, type Format } from './formats.ts'
 import { esDhash, leerLogo, leerOpcion, type SavedLogo } from './logoShape.ts'
 import { DEFAULT_TYPE_STYLE, type PickedFonts, type TypeStyle } from './typography.ts'
 
+export type { SavedLogo }
+
 export const STORAGE_KEY = 'afterhours.boards'
 /** 1: first version. 2: adds the Color Lab palette. 3: AI fields, and unknown fields survive a save. 4: the logo (W6, step 12). */
 export const SAVED_VERSION = 4

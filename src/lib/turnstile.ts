@@ -6,6 +6,8 @@
  * getToken() does reset + execute each time.
  */
 
+import { TurnstileError } from './turnstileError.ts'
+
 interface TurnstileRenderParams {
   sitekey: string
   callback: (token: string) => void
@@ -23,14 +25,7 @@ interface TurnstileApi {
 
 export const TURNSTILE_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
 
-/** Why a token couldn't be had: the script didn't load, or the challenge failed. */
-export class TurnstileError extends Error {
-  readonly reason: 'script' | 'challenge'
-  constructor(reason: 'script' | 'challenge') {
-    super(reason === 'script' ? 'No se pudo cargar Turnstile.' : 'El desafío de Turnstile falló.')
-    this.reason = reason
-  }
-}
+export { TurnstileError }
 
 const turnstileOf = () => (globalThis as { turnstile?: TurnstileApi }).turnstile
 
