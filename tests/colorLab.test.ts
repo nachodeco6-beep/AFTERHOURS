@@ -220,7 +220,7 @@ test('saved boards: old ones migrate to the automatic palette; edited palettes s
   const { photo } = await import('./helpers.ts')
   const v1 = { version: 1, id: 'old', title: 'Viejo', template: 'collage', format: 'vertical', photos: [{ photo: photo('a'), tag: 'mar' }], typeStyle: { leading: 1.5 } }
   const migrated = readRecord(v1)!
-  assert.equal(migrated.version, 4)
+  assert.equal(migrated.version, 5)
   assert.equal(migrated.palette, null, 'automatic palette')
   assert.equal(migrated.title, 'Viejo')
   assert.equal(migrated.format, 'vertical')

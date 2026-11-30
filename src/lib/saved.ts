@@ -14,14 +14,17 @@ import { MAX_COLORS, MIN_COLORS, ROLES, type LabColor, type PaletteEdit, type Ro
 import { hexToRgb, rgbToHex } from './color.ts'
 import type { Template } from './compose.ts'
 import { DEFAULT_FORMAT, FORMAT_ORDER, type Format } from './formats.ts'
-import { esDhash, leerLogo, leerOpcion, type SavedLogo } from './logoShape.ts'
+import { esDhash, leerGlifosGuardados, leerLogo, leerOpcion, type SavedLogo } from './logoShape.ts'
 import { DEFAULT_TYPE_STYLE, type PickedFonts, type TypeStyle } from './typography.ts'
 
 export type { SavedLogo }
 
 export const STORAGE_KEY = 'afterhours.boards'
-/** 1: first version. 2: adds the Color Lab palette. 3: AI fields, and unknown fields survive a save. 4: the logo (W6, step 12). */
-export const SAVED_VERSION = 4
+/**
+ * 1: first version. 2: adds the Color Lab palette. 3: AI fields, and unknown fields survive a save. 4: the logo (W6, step 12).
+ * 5: the outlined texts of the logo (`logo.glifos`, W6 step 12c).
+ */
+export const SAVED_VERSION = 5
 
 export interface SavedInclude {
   palette: boolean
@@ -172,6 +175,7 @@ function readLogo(v: unknown): SavedLogo | null {
     token: o.token,
     elegida: leerOpcion(o.elegida),
     ofrecidas: Array.isArray(o.ofrecidas) && o.ofrecidas.every(esDhash) ? o.ofrecidas : [],
+    glifos: leerGlifosGuardados(o.glifos),
   }
 }
 
@@ -210,6 +214,7 @@ const KNOWN_KEYS = new Set([
  * usable board. v1 → v2: no Color Lab yet, so the automatic palette.
  * v2 → v3: an edited palette was always by hand, so «manual»; none, «fotos».
  * v3 → v4: no logo yet, so none (the field is simply absent in older records).
+ * v4 → v5: a logo without outlined texts yet, so `glifos: null` (absent in v4).
  */
 export function readRecord(v: unknown): SavedBoard | null {
   if (!isObj(v) || !str(v.id) || !Array.isArray(v.photos)) return null
@@ -277,13 +282,17 @@ export function readBoards(storage: KeyValue | null): SavedBoard[] {
   }
 }
 
-export type WriteResult = 'ok' | 'full' | 'unavailable'
+/**
+ * «ok-sin-glifos»: saved, but without the outlined texts of the logo because they did not fit (the board never fails for them).
+ * The app has to say so: the logo opens with its symbol and the texts have to be assembled again.
+ */
+export type WriteResult = 'ok' | 'ok-sin-glifos' | 'full' | 'unavailable'
 
 /** What goes to storage: the unknown fields back at the top level, where a newer version looks for them (N9). */
 const toStored = ({ extras, ...known }: SavedBoard): Record<string, unknown> => ({ ...extras, ...known })
 
 /** Stores the whole list. «full» when the browser ran out of room, «unavailable» when it doesn't let us store at all. */
-export function writeBoards(storage: KeyValue | null, list: SavedBoard[]): WriteResult {
+export function writeBoards(storage: KeyValue | null, list: SavedBoard[]): Exclude<WriteResult, 'ok-sin-glifos'> {
   if (!storage) return 'unavailable'
   try {
     storage.setItem(STORAGE_KEY, JSON.stringify(list.map(toStored)))
@@ -292,6 +301,21 @@ export function writeBoards(storage: KeyValue | null, list: SavedBoard[]): Write
     const name = e instanceof Error ? e.name : ''
     return name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED' ? 'full' : 'unavailable'
   }
+}
+
+/**
+ * Saves the list after upserting the board `id`. If the browser ran out of room, it tries ONCE MORE with that board's logo
+ * glyphs left out (the biggest part of a project, and the one that can be asked for again): the board is saved with its logo and
+ * the result says «ok-sin-glifos». The other boards keep theirs. Only if it does not fit even then, or there were no glyphs to
+ * leave out, is it «full». Returns the list that is really in storage.
+ */
+export function guardarTablero(storage: KeyValue | null, list: SavedBoard[], id: string): { result: WriteResult; list: SavedBoard[] } {
+  const res = writeBoards(storage, list)
+  if (res !== 'full') return { result: res, list }
+  const objetivo = list.find((r) => r.id === id)
+  if (!objetivo?.logo?.glifos) return { result: 'full', list }
+  const sin = list.map((r) => (r.id === id && r.logo ? { ...r, logo: { ...r.logo, glifos: null } } : r))
+  return writeBoards(storage, sin) === 'ok' ? { result: 'ok-sin-glifos', list: sin } : { result: 'full', list }
 }
 
 // ─── List operations ────────────────────────────────────────────────────────

@@ -6,13 +6,14 @@
  * It is a small store (getSnapshot/subscribe) instead of React state so the rule that matters can be tested without a
  * browser: recoloring for another palette asks for NOTHING (`vista` and `descarga` never reach `fetch`).
  *
- * What it handles is the symbol alone (`data-ah-variante="simbolo"`): the full logo with name, tagline and seal needs
- * the glyphs of /nombre, which the Worker doesn't proxy yet (plan_W6.md, step 12c).
+ * Two things on top of the symbol (`data-ah-variante="simbolo"`): the symbol alone, which is what is recolored and downloaded
+ * while there are no glyphs, and (step 12c) the full logo: with the name, tagline and seal outlined by /logo-nombre (`armar`)
+ * the 8 variants of armarLogo come out for any palette, again without asking for anything (`armado`, `descargas`).
  */
-import type { LogoOption, QuotaInfo } from '../../shared/types.ts'
-import { AiFailure, generateLogo, tokenVenceEn, type AiFailureCode, type AiTransport } from './aiApi.ts'
-import { leerLogo, opcionEditable, type SavedLogo } from './logoShape.ts'
-import { contraste, masClaro, masOscuro } from './logoArmado.ts'
+import type { Brandbook, LogoOption, Logo, QuotaInfo } from '../../shared/types.ts'
+import { AiFailure, generateLogo, generateLogoNombre, tokenVenceEn, type AiFailureCode, type AiTransport } from './aiApi.ts'
+import { claveGlifos, leerLogo, opcionEditable, topeNodosDe, type ParesTablero, type SavedGlifos, type SavedLogo } from './logoShape.ts'
+import { armarLogo, contraste, masClaro, masOscuro, VARIANTES, type LogoArmado, type Variante } from './logoArmado.ts'
 import { TurnstileError } from './turnstileError.ts'
 
 /** The request's state. `ready` = options just arrived and wait to be chosen; a restored project is `idle` with its logo. */
@@ -28,6 +29,20 @@ export type EstadoLogo =
 /** Why it can't ask for options right now (null when it can). */
 export type MotivoNoPuede = 'sin-propuesta' | 'token-vencido' | 'sin-intentos' | 'cargando'
 
+/** The state of the request of the outlined texts (/logo-nombre): its own, apart from the options' one. */
+export type EstadoNombre =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'ready' }
+  | { status: 'sin-intentos'; reason: 'propios' | 'global'; resetAt: string | null }
+  | { status: 'error'; code: AiFailureCode }
+
+/** Why it can't ask for the outlined texts right now (null when it can, or when it already has them). */
+export type MotivoNoPuedeArmar = 'sin-propuesta' | 'sin-eleccion' | 'token-vencido' | 'sin-intentos' | 'cargando'
+
+/** The outlined texts of the project: none yet, the ones for the board's current pairs, or the ones for other pairs or texts. */
+export type EstadoGlifos = 'ninguno' | 'vigentes' | 'desactualizados'
+
 export interface LogoSnapshot {
   estado: EstadoLogo
   /** What a project keeps: the brief, its token, the chosen option and the fingerprints shown. Null = no proposal. */
@@ -38,6 +53,13 @@ export interface LogoSnapshot {
   cupo: QuotaInfo | null
   puedePedir: boolean
   motivo: MotivoNoPuede | null
+  /** /logo-nombre (step 12c) */
+  nombre: EstadoNombre
+  /** The quota of /logo-nombre (not the logo or the text one). Null until its first answer or error. */
+  cupoNombre: QuotaInfo | null
+  glifos: EstadoGlifos
+  puedeArmar: boolean
+  motivoArmar: MotivoNoPuedeArmar | null
 }
 
 /** The chosen symbol painted for a palette. All the SVGs open in the editor (section 10 of plan_W6.md): tests/aiLogo.test.ts checks it. */
@@ -55,6 +77,11 @@ export interface ArchivoLogo {
   nombre: string
   tipo: 'image/svg+xml'
   svg: string
+}
+
+/** One of the 8 variants as a file to save. */
+export interface ArchivoVariante extends ArchivoLogo {
+  variante: Variante
 }
 
 export interface LogoStoreDeps {
@@ -77,6 +104,21 @@ export interface LogoStore {
   vista(colores: string[]): VistaLogo | null
   /** The chosen symbol as a file to save, checked with svg_editable. Asks for nothing. Null with no chosen option. */
   descarga(colores: string[]): ArchivoLogo | null
+  /**
+   * The pairs the board draws its fonts with, so the glyphs drawn for other pairs show up as `desactualizados`. Call it when
+   * the board's fonts change. Null = unknown (the glyphs count as current: nothing to compare with).
+   */
+  fijarPares(pares: ParesTablero | null): void
+  /**
+   * The name, tagline and seal outlined, for the chosen symbol and these pairs. Asks nothing if it already has the glyphs of
+   * this same name, tagline, treatment and pairs: 0 requests and no Turnstile token. Never throws for what the Worker or the
+   * network do; the board is never touched.
+   */
+  armar(getTurnstile: () => Promise<string>, pares: ParesTablero): Promise<void>
+  /** The 8 variants for the palette, or null with no chosen option, no glyphs or glyphs out of date. Asks for nothing. */
+  armado(colores: string[]): LogoArmado | null
+  /** The 8 variants as files to save (empty when `armado` is null). Asks for nothing. */
+  descargas(colores: string[]): ArchivoVariante[]
 }
 
 const HEX = /^#[0-9A-Fa-f]{6}$/
@@ -89,9 +131,18 @@ export function recolorear(svg: string, hex: string): string {
   return svg.replace(PAINT, `$1="${color}"`)
 }
 
-/** `faro-simbolo.svg`: the brand name without accents or symbols (at most 40 characters of it). */
-export function nombreArchivo(marca: string): string {
-  const base =
+/**
+ * The pairs that draw the logo's texts: the headline pair and the text pair of the fonts the visitor picked in the Type Lab;
+ * without a pick, the pair the AI proposed for the board (the logo only exists with a proposal applied). None with neither.
+ */
+export function paresDeTablero(fonts: { display: number; text: number } | null, ai: Pick<Brandbook, 'pair_id'> | null): ParesTablero | null {
+  if (fonts) return { titular: fonts.display, texto: fonts.text }
+  return ai ? { titular: ai.pair_id, texto: ai.pair_id } : null
+}
+
+/** The brand name without accents or symbols (at most 40 characters of it), for a file name. */
+function base(marca: string): string {
+  return (
     marca
       .normalize('NFD')
       .replace(/[̀-ͯ]/g, '')
@@ -100,7 +151,17 @@ export function nombreArchivo(marca: string): string {
       .replace(/^-+|-+$/g, '')
       .slice(0, 40)
       .replace(/-+$/, '') || 'logo'
-  return `${base}-simbolo.svg`
+  )
+}
+
+/** `faro-simbolo.svg` */
+export function nombreArchivo(marca: string): string {
+  return `${base(marca)}-simbolo.svg`
+}
+
+/** `faro-horizontal-tagline.svg`, `faro-isotipo-16.svg`… */
+export function nombreVariante(marca: string, variante: Variante): string {
+  return `${base(marca)}-${variante}.svg`
 }
 
 /**
@@ -110,10 +171,38 @@ export function nombreArchivo(marca: string): string {
 export function logoDePropuesta(p: { brandbook: { logo?: unknown }; logo_token?: unknown }): SavedLogo | null {
   const brief = leerLogo(p.brandbook.logo)
   if (!brief || typeof p.logo_token !== 'string' || p.logo_token === '') return null
-  return { brief, token: p.logo_token, elegida: null, ofrecidas: [] }
+  return { brief, token: p.logo_token, elegida: null, ofrecidas: [], glifos: null }
 }
 
 const editable = (o: LogoOption, brief: SavedLogo['brief']) => opcionEditable(o, brief)
+
+/** Any two palette colors: only the geometry is checked with it, which does not depend on the color. */
+const PALETA_DE_PRUEBA = ['#000000', '#ffffff']
+
+/** armarLogo with the chosen symbol and these glyphs. It throws if they do not assemble (the error says why). */
+function ensamblar(opcion: LogoOption, glifos: SavedGlifos, brief: Logo, colores: string[]): LogoArmado {
+  return armarLogo({
+    simbolo: { svg: opcion.svg, chica: opcion.chica },
+    nombre: glifos.nombre,
+    tagline: glifos.tagline,
+    sello: glifos.sello,
+    colores,
+    titulo: brief.brand_name,
+    topeNodos: topeNodosDe(brief),
+  })
+}
+
+/** Glyphs that assemble with this symbol, or null: what is stored or answered is only kept if the logo can really be built from it. */
+function glifosQueArman(opcion: LogoOption | null, glifos: SavedGlifos | null, brief: Logo): SavedGlifos | null {
+  if (glifos === null) return null
+  if (opcion === null) return glifos // no symbol to try with yet: it is tried when one is chosen
+  try {
+    ensamblar(opcion, glifos, brief, PALETA_DE_PRUEBA)
+    return glifos
+  } catch {
+    return null
+  }
+}
 
 export function createLogoStore({ transport, clientId, ahora = Date.now }: LogoStoreDeps): LogoStore {
   const oyentes = new Set<() => void>()
@@ -123,6 +212,11 @@ export function createLogoStore({ transport, clientId, ahora = Date.now }: LogoS
   let estado: EstadoLogo = { status: 'idle' }
   /** The Worker refused this token (403 logo_token_invalid): asking again with it is pointless. */
   let tokenRechazado = false
+  let estadoNombre: EstadoNombre = { status: 'idle' }
+  let cupoNombre: QuotaInfo | null = null
+  /** The pairs of the board's fonts (fijarPares / armar). Null = unknown. */
+  let pares: ParesTablero | null = null
+  let cacheArmado: { clave: string; armado: LogoArmado } | null = null
   /** Bumped by every restore, so an answer for a logo that is gone is dropped. */
   let generacion = 0
   let snapshot: LogoSnapshot
@@ -136,14 +230,51 @@ export function createLogoStore({ transport, clientId, ahora = Date.now }: LogoS
     return null
   }
 
-  const armar = (): LogoSnapshot => {
-    const motivo = motivoDe()
-    return { estado, guardado, opciones, cupo, puedePedir: motivo === null, motivo }
+  /** Sets the board's pairs; true if they changed (the caller publishes). */
+  const cambiarPares = (nuevos: ParesTablero | null): boolean => {
+    const igual = nuevos === pares || (nuevos !== null && pares !== null && nuevos.titular === pares.titular && nuevos.texto === pares.texto)
+    if (!igual) pares = nuevos && { titular: nuevos.titular, texto: nuevos.texto }
+    return !igual
   }
-  snapshot = armar()
+
+  const estadoGlifos = (): EstadoGlifos => {
+    if (guardado === null || guardado.glifos === null) return 'ninguno'
+    return pares !== null && guardado.glifos.clave !== claveGlifos(guardado.brief, pares) ? 'desactualizados' : 'vigentes'
+  }
+
+  /** Why it can't ask for the outlined texts; null when it can (or when there is nothing to ask: it already has them). */
+  const motivoArmarDe = (): MotivoNoPuedeArmar | null => {
+    if (estado.status === 'loading' || estadoNombre.status === 'loading') return 'cargando'
+    if (guardado === null) return 'sin-propuesta'
+    if (guardado.elegida === null) return 'sin-eleccion'
+    if (estadoGlifos() === 'vigentes') return null
+    const vence = tokenVenceEn(guardado.token)
+    if (tokenRechazado || vence === null || vence <= ahora()) return 'token-vencido'
+    if (estadoNombre.status === 'sin-intentos') return 'sin-intentos'
+    return null
+  }
+
+  const calcular = (): LogoSnapshot => {
+    const motivo = motivoDe()
+    const motivoArmar = motivoArmarDe()
+    return {
+      estado,
+      guardado,
+      opciones,
+      cupo,
+      puedePedir: motivo === null,
+      motivo,
+      nombre: estadoNombre,
+      cupoNombre,
+      glifos: estadoGlifos(),
+      puedeArmar: motivoArmar === null,
+      motivoArmar,
+    }
+  }
+  snapshot = calcular()
 
   const publicar = () => {
-    snapshot = armar()
+    snapshot = calcular()
     for (const oyente of [...oyentes]) oyente()
   }
 
@@ -177,10 +308,14 @@ export function createLogoStore({ transport, clientId, ahora = Date.now }: LogoS
     restaurar(nuevo) {
       generacion++
       // a stored option that no longer opens in the editor is dropped; the rest of the logo stays
-      guardado = nuevo && { ...nuevo, elegida: nuevo.elegida && editable(nuevo.elegida, nuevo.brief) ? nuevo.elegida : null }
+      const elegida = nuevo && nuevo.elegida && editable(nuevo.elegida, nuevo.brief) ? nuevo.elegida : null
+      // glyphs that don't assemble with the symbol are dropped too, and nothing else of the logo
+      guardado = nuevo && { ...nuevo, elegida, glifos: glifosQueArman(elegida, nuevo.glifos ?? null, nuevo.brief) }
       opciones = []
       cupo = null
       estado = { status: 'idle' }
+      estadoNombre = { status: 'idle' }
+      cupoNombre = null
       tokenRechazado = false
       publicar()
     },
@@ -231,7 +366,7 @@ export function createLogoStore({ transport, clientId, ahora = Date.now }: LogoS
     elegir(indice) {
       const opcion = Number.isInteger(indice) ? opciones[indice] : undefined
       if (!opcion || guardado === null) return false
-      guardado = { ...guardado, elegida: opcion }
+      guardado = { ...guardado, elegida: opcion, glifos: glifosQueArman(opcion, guardado.glifos, guardado.brief) }
       publicar()
       return true
     },
@@ -245,6 +380,84 @@ export function createLogoStore({ transport, clientId, ahora = Date.now }: LogoS
       // it opens in the editor because the option was checked on the way in (aiApi, restaurar) and only the paint changes;
       // tests/aiLogo.test.ts checks the file that leaves with svgEditable
       return { nombre: nombreArchivo(e.brief.brand_name), tipo: 'image/svg+xml', svg: v.grande }
+    },
+
+    fijarPares(nuevos) {
+      if (cambiarPares(nuevos)) publicar()
+    },
+
+    async armar(getTurnstile, nuevos) {
+      const cambio = cambiarPares(nuevos)
+      // what it does not ask for still has to tell the listeners if the pairs it was given changed what is current
+      const sinPedir = () => {
+        if (cambio) publicar()
+      }
+      if (guardado === null || guardado.elegida === null) return sinPedir()
+      if (estadoGlifos() === 'vigentes') return sinPedir() // the same name, tagline, treatment and pairs: nothing to ask
+      if (motivoArmarDe() !== null) return sinPedir()
+      const mia = generacion
+      const { brief, token } = guardado
+      const vigente = () => generacion === mia
+      estadoNombre = { status: 'loading' }
+      publicar()
+      let turnstileToken: string
+      try {
+        turnstileToken = await getTurnstile()
+      } catch (err) {
+        if (!vigente()) return
+        estadoNombre = { status: 'error', code: err instanceof TurnstileError && err.reason === 'script' ? 'network' : 'captcha_failed' }
+        publicar()
+        if (!(err instanceof TurnstileError)) throw err
+        return
+      }
+      try {
+        const res = await generateLogoNombre(
+          { clientId: clientId(), turnstileToken, logo: brief, logo_token: token, par_titular: nuevos.titular, par_texto: nuevos.texto },
+          transport,
+        )
+        if (!vigente() || guardado === null) return
+        cupoNombre = { remaining: res.remaining, resetAt: res.resetAt }
+        const glifos: SavedGlifos = { clave: claveGlifos(brief, nuevos), nombre: res.nombre, tagline: res.tagline, sello: res.sello }
+        if (glifosQueArman(guardado.elegida, glifos, brief) === null) {
+          // the Worker's contract broke (the glyphs do not assemble): it is not kept, and it is shown as a failure
+          estadoNombre = { status: 'error', code: 'bad_response' }
+        } else {
+          guardado = { ...guardado, glifos }
+          estadoNombre = { status: 'ready' }
+        }
+        publicar()
+      } catch (err) {
+        if (!vigente()) return
+        if (!(err instanceof AiFailure)) {
+          estadoNombre = { status: 'error', code: 'bad_response' }
+          publicar()
+          throw err
+        }
+        if (err.remaining !== null) cupoNombre = { remaining: err.remaining, resetAt: err.resetAt }
+        if (err.code === 'logo_token_invalid') tokenRechazado = true
+        estadoNombre =
+          err.code === 'quota_exceeded' || err.code === 'global_limit'
+            ? { status: 'sin-intentos', reason: err.code === 'global_limit' ? 'global' : 'propios', resetAt: err.resetAt }
+            : { status: 'error', code: err.code }
+        publicar()
+      }
+    },
+
+    armado(colores) {
+      const e = elegida()
+      if (!e || guardado?.glifos == null || estadoGlifos() !== 'vigentes') return null
+      const clave = JSON.stringify([colores.map((c) => c.toLowerCase()), e.opcion.dhash, e.opcion.q, e.opcion.grilla, guardado.glifos.clave])
+      if (cacheArmado?.clave === clave) return cacheArmado.armado
+      const armado = ensamblar(e.opcion, guardado.glifos, e.brief, colores)
+      cacheArmado = { clave, armado }
+      return armado
+    },
+
+    descargas(colores) {
+      const armado = this.armado(colores)
+      if (armado === null || guardado === null) return []
+      const marca = guardado.brief.brand_name
+      return VARIANTES.map((variante) => ({ variante, nombre: nombreVariante(marca, variante), tipo: 'image/svg+xml' as const, svg: armado.variantes[variante].svg }))
     },
   }
 }

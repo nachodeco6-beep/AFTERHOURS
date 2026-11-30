@@ -33,7 +33,7 @@ function fakeFetch(answer: Response | Error | ((n: number) => Promise<Response>)
   return { fn, calls }
 }
 
-const guardado = (over: Partial<SavedLogo> = {}): SavedLogo => ({ brief: LOGO_BRIEF, token: TOKEN, elegida: null, ofrecidas: [], ...over })
+const guardado = (over: Partial<SavedLogo> = {}): SavedLogo => ({ brief: LOGO_BRIEF, token: TOKEN, elegida: null, ofrecidas: [], glifos: null, ...over })
 
 function nuevoStore(fn: typeof fetch, over: { baseUrl?: string | null; ahora?: number } = {}) {
   const transport: AiTransport = { baseUrl: over.baseUrl === undefined ? 'http://ai.test' : over.baseUrl, fetchFn: fn }
@@ -444,7 +444,7 @@ test('the snapshot is stable between changes and subscribers hear every change u
 // ─── De la propuesta al proyecto ────────────────────────────────────────────
 
 test('the logo of an applied proposal is its brief and its token, with nothing chosen yet', () => {
-  assert.deepEqual(logoDePropuesta({ brandbook: { logo: LOGO_BRIEF }, logo_token: TOKEN }), { brief: LOGO_BRIEF, token: TOKEN, elegida: null, ofrecidas: [] })
+  assert.deepEqual(logoDePropuesta({ brandbook: { logo: LOGO_BRIEF }, logo_token: TOKEN }), { brief: LOGO_BRIEF, token: TOKEN, elegida: null, ofrecidas: [], glifos: null })
 })
 
 test('a proposal without a usable logo or token gives no logo (an older Worker, a broken answer)', () => {

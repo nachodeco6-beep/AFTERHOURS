@@ -3,8 +3,26 @@
  * reader for both, so a logo that is valid on the way in is valid on the way out. Pure, no DOM. Each reader returns a
  * clean copy, or null if the value isn't what the Worker's schema (shared/types.ts, schema v5) describes.
  */
+import PLANTILLAS from '../../shared/ai/logo_plantillas.json' with { type: 'json' }
 import type { Logo, LogoOption, LogoSmallVersion, NombreContornos, NombreGlifo } from '../../shared/types.ts'
 import { svgEditable } from './svgEditable.ts'
+
+/** The pairs of the board that draw the logo's texts: `fonts.display` for the headline ones, `fonts.text` for the text one. */
+export interface ParesTablero {
+  titular: number
+  texto: number
+}
+
+/**
+ * The outlined texts of a project (plan_W6.md, section 13): the name, the tagline and the seal as /logo-nombre drew them, with
+ * the key of what they were drawn for (`claveGlifos`), so that they are asked for again only when that changes.
+ */
+export interface SavedGlifos {
+  clave: string
+  nombre: NombreContornos
+  tagline: NombreContornos
+  sello: NombreContornos
+}
 
 /** What is kept with a project about its logo (plan_W6.md, step 12, D-B). */
 export interface SavedLogo {
@@ -16,6 +34,8 @@ export interface SavedLogo {
   elegida: LogoOption | null
   /** dHash of every option that was shown (step 13 needs them without recomputing). */
   ofrecidas: string[]
+  /** The name, tagline and seal outlined for the chosen symbol (v5). Null = not asked for yet, or dropped. */
+  glifos: SavedGlifos | null
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -127,4 +147,25 @@ export function leerContornos(v: unknown): NombreContornos | null {
     glifos: glifos as NombreGlifo[],
     metricas: { alto_mayuscula: m.alto_mayuscula, avance: m.avance },
   }
+}
+
+/** The font setup `textos` of logo_plantillas.json as one short text: if Nacho changes a line of it, the glyphs drawn before are out of date. */
+const textosClave = (textos: typeof PLANTILLAS.textos): string =>
+  (['nombre', 'tagline', 'sello'] as const).map((rol) => `${textos[rol].tipografia}/${textos[rol].caja}/${textos[rol].espaciado}`).join(';')
+
+/**
+ * What the outlined texts depend on: the 4 texts and the treatment of the (signed) brief, the two pairs of the board, and the
+ * font setup of logo_plantillas.json. Same key = same glyphs, so asking again is pointless (plan_W6.md, section 13).
+ */
+export function claveGlifos(brief: Logo, pares: ParesTablero, textos: typeof PLANTILLAS.textos = PLANTILLAS.textos): string {
+  return JSON.stringify([brief.brand_name, brief.tagline, brief.texto_sello, brief.tratamiento_texto, pares.titular, pares.texto, textosClave(textos)])
+}
+
+/** The stored glyphs; anything that isn't whole is null (the glyphs are dropped as a field: the rest of the logo stays). */
+export function leerGlifosGuardados(v: unknown): SavedGlifos | null {
+  if (!isObj(v) || !str(v.clave) || v.clave === '') return null
+  const nombre = leerContornos(v.nombre)
+  const tagline = leerContornos(v.tagline)
+  const sello = leerContornos(v.sello)
+  return nombre && tagline && sello ? { clave: v.clave, nombre, tagline, sello } : null
 }
