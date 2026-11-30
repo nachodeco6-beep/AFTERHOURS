@@ -442,3 +442,15 @@ test('the pairs of the logo are the board fonts the visitor picked; without them
   assert.deepEqual(paresDeTablero(null, ai), { titular: 62, texto: 62 }, 'sin elección propia, el par de la propuesta')
   assert.equal(paresDeTablero(null, null), null)
 })
+
+test('assembling that asks nothing still tells the listeners when the board pairs it was given change what is current', async () => {
+  const store = nuevoStore(fakeWorker().fn, { ahora: EXPIRA + 1 }) // token vencido: no puede pedir, pero los glifos que tiene sirven
+  store.restaurar(saved({ glifos: conGlifos() }))
+  store.fijarPares(PARES)
+  assert.equal(store.getSnapshot().glifos, 'vigentes')
+  const vistos: string[] = []
+  store.subscribe(() => vistos.push(store.getSnapshot().glifos))
+  await store.armar(turnstile().get, { ...PARES, titular: 3 })
+  assert.deepEqual(vistos, ['desactualizados'], 'quien escucha se entera aunque no se haya pedido nada')
+  assert.equal(store.getSnapshot().motivoArmar, 'token-vencido')
+})

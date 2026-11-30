@@ -5,7 +5,9 @@ plan_W6.md, seccion 13). Sin red: Karla (la del par 33, OFL) y Bodoni Moda Itali
 """
 
 import json
+import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -13,6 +15,7 @@ MODAL_LOGO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(MODAL_LOGO))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import fuente_sintetica as FS  # noqa: E402
 from afterhours_logo import fuentes as F  # noqa: E402
 from afterhours_logo import nombre as N  # noqa: E402
 
@@ -111,11 +114,18 @@ class OpszDelTexto(unittest.TestCase):
             F.corte_de_par(MANIFIESTO, 33, "otro")
 
     def test_the_cache_does_not_mix_roles_of_the_same_cut(self):
-        # un corte con el mismo nombre en la titular y en el texto (p. ej. "Outfit|normal|400") tiene ejes distintos
-        corte = MANIFIESTO["cortes_texto"][KARLA]
-        a = F.abrir(KARLA, corte, FIXTURE_DIR, "texto")
-        b = F.abrir(KARLA, corte, FIXTURE_DIR, "texto")
-        self.assertIs(a, b)
+        # un corte con el mismo nombre en la titular y en el texto (p. ej. "Outfit|normal|400") tiene ejes distintos:
+        # con un archivo que SI tiene opsz, la titular lo fuerza y el texto no, y el cache no puede darle uno al otro
+        directorio = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, directorio)
+        clave, corte = FS.instalar(FS.construir(ejes={"wght": (100, 400, 900), "opsz": (8, 12, 48)}), directorio, variable=True)
+        titular = F.abrir(clave, corte, directorio, "titular")
+        texto = F.abrir(clave, corte, directorio, "texto")
+        self.assertEqual(titular.ejes, {"wght": 400.0, "opsz": 48.0})
+        self.assertEqual(texto.ejes, {"wght": 400.0})
+        self.assertIs(F.abrir(clave, corte, directorio, "texto"), texto)
+        self.assertIs(F.abrir(clave, corte, directorio, "titular"), titular)
+        a = F.abrir(KARLA, MANIFIESTO["cortes_texto"][KARLA], FIXTURE_DIR, "texto")
         self.assertEqual(a.ejes, {"wght": 400.0})
 
 

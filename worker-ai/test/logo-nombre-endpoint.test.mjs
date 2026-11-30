@@ -2,6 +2,7 @@
 // SQLite and the 3 calls to /nombre. Every answer here is SIMULATED: siteverify and Modal are spies written by hand
 // (nombreModal in test/support/modal.mjs is not the output of the real endpoint). The real call is step 12b.
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, test } from 'node:test'
 import worker, { LimitsDO } from '../dist/worker.js'
 import { firmarLogo } from '../src/logo-token.ts'
@@ -374,6 +375,7 @@ test('missing or useless settings are reported by name, never by value, before a
     ['NOMBRE_GLOBAL_PER_DAY', undefined],
     ['NOMBRE_TIMEOUT_BUDGET_MS', undefined],
     ['NOMBRE_HOLD_MS', '2000'],
+    ['NOMBRE_HOLD_MS', '6999'], // el presupuesto (2000) más el margen (5000) menos 1 ms: la reserva vencería en plena llamada
     ['LOGO_SIGNING_SECRET', undefined],
     ['TURNSTILE_SECRET_KEY', undefined],
     ['LIMITS', undefined],
@@ -423,4 +425,20 @@ test('/ lists /logo-nombre and the 404 names it', async () => {
   assert.deepEqual(status.endpoints, ['/generate', '/quota', '/logo', '/logo-nombre'])
   const body = await assertError(await call('/nada'), 404, 'not_found')
   assert.match(body.error.message, /\/logo-nombre/)
+})
+
+// ─── The numbers of wrangler.toml are numbers the Worker accepts ────────────
+
+test('the NOMBRE_ variables of wrangler.toml pass the rules of the Worker: a request with them is not a missing_config', async () => {
+  const toml = readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8')
+  const vars = Object.fromEntries(
+    [...toml.matchAll(/^(NOMBRE_[A-Z_0-9]+)\s*=\s*"(\d+)"/gm)].map(([, name, value]) => [name, value]),
+  )
+  assert.deepEqual(Object.keys(vars).sort(), ['NOMBRE_GLOBAL_PER_DAY', 'NOMBRE_HOLD_MS', 'NOMBRE_IP_PER_DAY', 'NOMBRE_PER_24H', 'NOMBRE_TIMEOUT_BUDGET_MS'])
+  const useEnv = { ...env, ...vars }
+  const res = await askNombre({}, { useEnv })
+  assert.equal(res.status, 200, JSON.stringify(await res.clone().json()))
+  assert.equal((await res.json()).remaining, Number(vars.NOMBRE_PER_24H) - 1)
+  assert.ok(Number(vars.NOMBRE_HOLD_MS) >= Number(vars.NOMBRE_TIMEOUT_BUDGET_MS) + 5000, 'la reserva dura más que el presupuesto más el margen')
+  assert.ok(Number(vars.NOMBRE_GLOBAL_PER_DAY) >= 3)
 })

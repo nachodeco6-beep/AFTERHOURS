@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { luminance } from '../src/lib/color.ts'
 import {
-  armarLogo, cajaD, chequearChica, comandosD, contraste, cortarNombre, masClaro, masOscuro, PLANTILLAS, reglasDe, tipografiaDe,
+  armarLogo, cajaD, chequearChica, chequearCirculosSello, comandosD, contraste, cortarNombre, masClaro, masOscuro, PLANTILLAS, reglasDe, tipografiaDe,
   transformarD, VARIANTES, type Caja, type Matriz, type EntradaArmado, type Glifo, type Glifos, type LogoArmado, type Variante,
 } from '../src/lib/logoArmado.ts'
 import { leerXml, svgEditable, type Nodo } from '../src/lib/svgEditable.ts'
@@ -768,4 +768,22 @@ test('S3: en 2 líneas, la tinta de arriba que se mide es la de la PRIMERA líne
   cerca(alto(l2) / alto(l1), 1000 / 700, 'la línea 2 es más alta', 1e-6)
   cerca(l1[1] - tinta(m.grupos.get('ah-simbolo')!)[3], 0.3 * U, 'la tinta de arriba de la línea 1 a 0,3 del símbolo', MEDIO_PX)
   assert.ok(f < 1)
+})
+
+test('12c: los círculos del sello son una sola clave del JSON, hoy "ninguno": cualquier otro valor es un error, no se dibuja a medias', () => {
+  assert.equal((PLANTILLAS as { circulos_sello?: string }).circulos_sello, 'ninguno')
+  assert.doesNotThrow(() => chequearCirculosSello('ninguno'))
+  for (const otro of ['doble', 'uno', '', undefined, null, 0]) {
+    assert.throws(() => chequearCirculosSello(otro), /círculos del sello.*no están implementados/, String(otro))
+  }
+  // armarLogo lee la clave: cambiarla en el JSON cambia lo que hace, sin tocar el código
+  const plantillas = PLANTILLAS as { circulos_sello?: string }
+  const original = plantillas.circulos_sello
+  try {
+    plantillas.circulos_sello = 'doble'
+    assert.throws(() => armarLogo(entrada('cuadrado')), /círculos del sello/)
+  } finally {
+    plantillas.circulos_sello = original
+  }
+  assert.doesNotThrow(() => armarLogo(entrada('cuadrado')))
 })

@@ -623,6 +623,16 @@ export function chequearChica(c: { lados: readonly number[]; aire: number }): vo
   if (!c.lados.length) throw new Error('chica.lados está vacío')
 }
 
+/**
+ * Los círculos del sello son una sola clave del JSON (`circulos_sello`, PROVISIONAL: lo decide Nacho). Hoy el sello va sin
+ * círculos dibujados ("ninguno"); otro valor no se sabe armar y es un error, no se dibuja a medias (plan_W6.md, sección 13).
+ */
+export function chequearCirculosSello(circulos: unknown): void {
+  if (circulos !== 'ninguno') {
+    throw new Error(`circulos_sello = ${JSON.stringify(circulos)}: los círculos del sello no están implementados (solo "ninguno")`)
+  }
+}
+
 /** Las 8 variantes del logo con el color de la paleta. Toda salida pasa svgEditable, o lanza un error. */
 export function armarLogo(e: EntradaArmado): LogoArmado {
   if (!Array.isArray(e.colores) || e.colores.length < 2) throw new Error('la paleta necesita al menos 2 colores')
@@ -634,6 +644,7 @@ export function armarLogo(e: EntradaArmado): LogoArmado {
   chequearGlifos(e.tagline, 'tagline')
   chequearGlifos(e.sello, 'sello')
   chequearChica(P.chica)
+  chequearCirculosSello((P as { circulos_sello?: unknown }).circulos_sello)
   const chicas: Record<string, VarianteArmada> = {}
   for (const lado of P.chica.lados.map(String)) {
     const entrada = (e.simbolo.chica as Record<string, { svg: string } | undefined>)[lado]

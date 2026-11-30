@@ -36,6 +36,7 @@
     "arco_max_grados": 300
   },
   "chica": { "lados": [16, 32], "aire": 0 },
+  "circulos_sello": "ninguno",
   "textos": {
     "nombre": { "tipografia": "titular", "caja": "tratamiento", "espaciado": "tratamiento" },
     "tagline": { "tipografia": "texto", "caja": "como_viene", "espaciado": "normal" },
