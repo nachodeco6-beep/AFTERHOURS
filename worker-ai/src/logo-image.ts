@@ -232,7 +232,7 @@ export async function postModal(
   fetchFn: typeof fetch,
   url: string,
   settings: Pick<LogoImageSettings, 'modalKey' | 'modalSecret'>,
-  body: Record<string, string>,
+  body: Record<string, string | number>,
   signal: AbortSignal,
 ): Promise<{ status: number; raw: string }> {
   const aborted = new Promise<never>((_, reject) => {

@@ -78,3 +78,32 @@ export function generado(imagen = IMAGEN_MODAL, seed = 230451203) {
 
 /** Distinct dHashes, far from each other (>= 16 bits apart). */
 export const DH = ['0000000000000000', 'ffffffffffffffff', '00000000ffffffff', 'ffffffff00000000', '0000ffff0000ffff', 'ffff0000ffff0000', '00ff00ff00ff00ff', 'ff00ff00ff00ff00']
+
+// ─── /nombre (W6, paso 12c): SIMULATED, with the shape of modal-logo/afterhours_logo/nombre.py ──────────────────────
+
+export const NOMBRE_URL = 'https://cuenta--afterhours-logo-nombre.modal.run'
+
+/**
+ * The 200 body of /nombre: what nombre.nombre() returns (also fields the Worker must NOT pass on: fuente, versiones, ms,
+ * metricas.caja). Hand-written; it is not the output of the real endpoint.
+ */
+export function nombreModal(rol, texto, tratamiento = null, extra = {}) {
+  return {
+    par: 62,
+    rol,
+    fuente: { familia: 'Simulada', archivo: 'Sim.ttf', ruta: 'ofl/sim/Sim.ttf', licencia: 'OFL-1.1', sha256: '0'.repeat(64), italica: false, italic_angle: 0, ejes: {} },
+    texto,
+    tratamiento,
+    espaciado_em: 0,
+    unidades_em: 1000,
+    fill_rule: 'nonzero',
+    glifos: [
+      { texto: texto.slice(0, 1), x: 0, avance: 600, d: 'M0 0L500 0L500 -700L0 -700Z' },
+      { texto: ' ', x: 600, avance: 300, d: null },
+    ],
+    metricas: { alto_mayuscula: 700, altura_x: 500, ascendente: 900, descendente: 250, avance: 900, caja: [0, -700, 500, 0] },
+    ms: 1.5,
+    versiones: { fonttools: '4.68.0', uharfbuzz: '0.57.0' },
+    ...extra,
+  }
+}

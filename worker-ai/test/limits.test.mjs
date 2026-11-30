@@ -410,6 +410,27 @@ test('two ledgers with different prefixes share the storage without touching eac
   ])
 })
 
+test('the nombre ledger (W6, step 12c) is a third one: its own tables, and it spends nothing of the other two', () => {
+  const time = { now: NOON }
+  const storage = sqliteStorage()
+  const texto = new Ledger(storage, () => time.now)
+  const logo = new Ledger(storage, () => time.now, 'logo_')
+  const nombre = new Ledger(storage, () => time.now, 'nombre_')
+  const nombreLimits = { perClient: 2, perIp: 15, globalCalls: 150, callsPerGeneration: 3, holdMs: 30_000 }
+
+  const hold = nombre.reserve(WHO, nombreLimits)
+  assert.equal(hold.ok, true)
+  assert.equal(nombre.settle(hold.holdId, WHO, { valid: true, calls: 3 }, nombreLimits).quota.remaining, 1)
+  assert.deepEqual(texto.peek(WHO, LIMITS), { remaining: 3, resetAt: null })
+  assert.deepEqual(logo.peek(WHO, { ...nombreLimits, perClient: 1 }), { remaining: 1, resetAt: null })
+
+  const tables = (sql) => storage.sql.exec(sql).toArray().map((row) => ({ ...row }))
+  assert.deepEqual(tables('SELECT day, calls FROM nombre_global_calls'), [{ day: '2026-11-03', calls: 3 }])
+  assert.equal(tables('SELECT COUNT(*) AS n FROM nombre_charges')[0].n, 1)
+  assert.equal(tables('SELECT COUNT(*) AS n FROM logo_charges')[0].n, 0)
+  assert.equal(tables('SELECT COUNT(*) AS n FROM charges')[0].n, 0)
+})
+
 test('a table prefix outside [a-z_] is refused: it goes into the SQL', () => {
   for (const prefix of ['logo; DROP TABLE charges; --', 'Logo_', 'logo-', '1_']) {
     assert.throws(() => new Ledger(sqliteStorage(), () => NOON, prefix), /prefijo/, prefix)

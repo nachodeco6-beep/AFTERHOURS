@@ -9,7 +9,7 @@ import { after, before, beforeEach, test } from 'node:test'
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare'
 import { firmarLogo } from '../src/logo-token.ts'
 import { LOGO } from './support/logo.mjs'
-import { DH, entregable, GENERAR_URL, MODAL_KEY, MODAL_SECRET, procesado, PROCESAR_URL } from './support/modal.mjs'
+import { DH, entregable, GENERAR_URL, MODAL_KEY, MODAL_SECRET, nombreModal, NOMBRE_URL, procesado, PROCESAR_URL } from './support/modal.mjs'
 
 const ORIGIN = 'http://localhost:5173'
 const BOOK = {
@@ -303,6 +303,111 @@ test('logo counter on the real object: the second logo of the day is a 429, and 
     assert.equal(procesarCalls, 1)
 
     // The text attempts of that browser are untouched.
+    const quota = await mf.dispatchFetch(`http://w.example/quota?clientId=${client}`, { headers: { Origin: ORIGIN, 'CF-Connecting-IP': ip } })
+    assert.deepEqual(await quota.json(), { remaining: 3, resetAt: null })
+  } finally {
+    await mf.dispose()
+  }
+})
+
+// ─── W6, step 12c: the nombre counter on the real object ───────────────────
+
+let nombreCalls = 0
+let nombreUnexpected = []
+
+// /nombre of Modal, simulated by outboundService (test/support/modal.mjs): no font is real.
+async function nombreOutbound(request) {
+  const url = new URL(request.url)
+  if (url.hostname === 'challenges.cloudflare.com') return Response.json({ success: true })
+  if (request.url === new URL(NOMBRE_URL).href) {
+    nombreCalls++
+    const body = await request.json()
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    return Response.json(nombreModal(body.rol, body.texto, body.tratamiento ?? null))
+  }
+  nombreUnexpected.push(url.hostname)
+  throw new Error(`salida no esperada a ${url.hostname}`)
+}
+
+function startNombre(bindings) {
+  return new Miniflare(
+    convertV4MiniflareOptions({
+      workers: [
+        {
+          name: 'afterhours-ai',
+          modules: true,
+          script,
+          compatibilityDate: '2025-10-01',
+          durableObjects: { LIMITS: { className: 'LimitsDO', useSQLite: true } },
+          outboundService: nombreOutbound,
+          bindings: {
+            ALLOWED_ORIGINS: ORIGIN,
+            TURNSTILE_SECRET_KEY: 'turnstile-secret-no-real',
+            IP_HASH_SECRET: 'ip-secret-no-real',
+            LOGO_SIGNING_SECRET: LOGO_SECRET,
+            LOGO_TOKEN_TTL_MS: '604800000',
+            // For the /quota of the text ledger, to see that it is untouched.
+            AI_TIMEOUT_BUDGET_MS: '3000',
+            FREE_PER_24H: '3',
+            IP_PER_DAY: '1000',
+            GLOBAL_PER_DAY: '100000',
+            QUOTA_HOLD_MS: '10000',
+            MODAL_NOMBRE_URL: NOMBRE_URL,
+            MODAL_KEY,
+            MODAL_SECRET,
+            NOMBRE_TIMEOUT_BUDGET_MS: '3000',
+            NOMBRE_PER_24H: '1',
+            NOMBRE_IP_PER_DAY: '1000',
+            NOMBRE_GLOBAL_PER_DAY: '100000',
+            NOMBRE_HOLD_MS: '8000',
+            ...bindings,
+          },
+        },
+      ],
+    }),
+  )
+}
+
+const askNombre = async (mf, clientId, ip) =>
+  mf.dispatchFetch('http://w.example/logo-nombre', {
+    method: 'POST',
+    headers: { Origin: ORIGIN, 'CF-Connecting-IP': ip },
+    body: JSON.stringify({
+      clientId,
+      turnstileToken: 'token-simulado',
+      logo: LOGO,
+      logo_token: await firmarLogo(LOGO, LOGO_SECRET, Date.now(), 604800000),
+      par_titular: 2,
+      par_texto: 33,
+    }),
+  })
+
+test('nombre counter on the real object: the second request of the day is a 429, and of two at once only one passes', async () => {
+  const mf = startNombre({})
+  try {
+    await mf.ready
+    nombreCalls = 0
+    nombreUnexpected = []
+    const client = newClient()
+    const ip = newIp()
+    const first = await askNombre(mf, client, ip)
+    const firstBody = await first.json()
+    assert.equal(first.status, 200, JSON.stringify(firstBody))
+    assert.equal(firstBody.nombre.texto, LOGO.brand_name)
+    assert.equal(firstBody.remaining, 0)
+    const second = await askNombre(mf, client, ip)
+    assert.equal(second.status, 429)
+    assert.equal((await second.json()).error.code, 'quota_exceeded')
+    assert.equal(nombreCalls, 3, 'el segundo se rechaza sin llamar a Modal')
+
+    nombreCalls = 0
+    const other = newClient()
+    const results = await readAll([askNombre(mf, other, ip), askNombre(mf, other, ip)])
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 429], JSON.stringify(results))
+    assert.equal(nombreCalls, 3)
+    assert.deepEqual(nombreUnexpected, [])
+
+    // Neither the text attempts nor the logo ones of that browser are touched.
     const quota = await mf.dispatchFetch(`http://w.example/quota?clientId=${client}`, { headers: { Origin: ORIGIN, 'CF-Connecting-IP': ip } })
     assert.deepEqual(await quota.json(), { remaining: 3, resetAt: null })
   } finally {

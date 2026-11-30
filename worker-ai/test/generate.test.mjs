@@ -314,7 +314,7 @@ test('the status check is open and never shows the key', async () => {
   const body = JSON.parse(text)
   assert.equal(body.service, 'afterhours-ai')
   assert.equal(body.keyConfigured, true)
-  assert.deepEqual(body.endpoints, ['/generate', '/quota', '/logo'])
+  assert.deepEqual(body.endpoints, ['/generate', '/quota', '/logo', '/logo-nombre'])
 
   const noKey = await send(undefined, { path: '/', method: 'GET', env: { ...ENV, GEMINI_API_KEY: ' ' } })
   assert.equal(noKey.headers.get('Access-Control-Allow-Origin'), ORIGIN)

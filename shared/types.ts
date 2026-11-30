@@ -217,6 +217,47 @@ export interface LogoResponse extends QuotaInfo {
   grillas: 1 | 2
 }
 
+/** One glyph of /nombre: `d` is null for a space. 1000 units per em, y down, baseline at 0 (plan_W6.md, section 11) */
+export interface NombreGlifo {
+  texto: string
+  x: number
+  avance: number
+  d: string | null
+}
+
+/** One outlined text as POST /logo-nombre answers it: what armarLogo of the web needs, nothing else */
+export interface NombreContornos {
+  /** The text after the box (upper, lower, title or as it comes) */
+  texto: string
+  /** null: "como viene" with normal spacing (the tagline, today) */
+  tratamiento: TratamientoTexto | null
+  unidades_em: 1000
+  fill_rule: 'nonzero'
+  glifos: NombreGlifo[]
+  metricas: { alto_mayuscula: number; avance: number }
+}
+
+export interface LogoNombreRequest {
+  clientId: string
+  /** A new Turnstile token: each request spends one */
+  turnstileToken: string
+  /** brandbook.logo exactly as /generate answered it: the texts come from here, not from the body */
+  logo: Logo
+  /** The logo_token /generate answered with that logo */
+  logo_token: string
+  /** Id in TYPE_PAIRS whose headline font draws the name and the seal (the board's `fonts.display`) */
+  par_titular: number
+  /** Id in TYPE_PAIRS whose text font draws the tagline (the board's `fonts.text`) */
+  par_texto: number
+}
+
+/** What POST /logo-nombre answers. remaining and resetAt are the quota of this endpoint, not the logo or the text one */
+export interface LogoNombreResponse extends QuotaInfo {
+  nombre: NombreContornos
+  tagline: NombreContornos
+  sello: NombreContornos
+}
+
 export type AiErrorCode =
   | 'invalid_params'
   | 'logo_token_invalid'

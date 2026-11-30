@@ -7,6 +7,8 @@
  *     (with a brandbook it also carries logo_token: the signature of brandbook.logo)
  *   POST /logo { clientId, turnstileToken, logo, logo_token }
  *     -> { opciones (1 to 4), backend, grillas, remaining, resetAt } (W6, step 9; the quota is the logo one)
+ *   POST /logo-nombre { clientId, turnstileToken, logo, logo_token, par_titular, par_texto }
+ *     -> { nombre, tagline, sello, remaining, resetAt } (W6, step 12c; contours from /nombre of modal-logo; its own quota)
  *   GET /quota?clientId= -> { remaining, resetAt }
  *
  * The secrets live in GEMINI_API_KEY, TURNSTILE_SECRET_KEY, IP_HASH_SECRET, LOGO_SIGNING_SECRET, MODAL_KEY and
@@ -14,7 +16,8 @@
  */
 import SCHEMA from '../../shared/ai/brandbook.schema.json'
 import TEMPLATE from '../../shared/ai/brandbook_system_prompt_v4.md'
-import type { AiErrorBody, AiErrorCode, GenerateResponse, LogoResponse, QuotaInfo } from '../../shared/types.ts'
+import type { AiErrorBody, AiErrorCode, GenerateResponse, LogoNombreResponse, LogoResponse, QuotaInfo } from '../../shared/types.ts'
+import PLANTILLAS from '../../shared/ai/logo_plantillas.json'
 import { PALETTES } from '../../src/data/palettes.ts'
 import { TYPE_PAIRS } from '../../src/data/typePairs.ts'
 import { toGeminiSchema } from './gemini.ts'
@@ -26,13 +29,15 @@ import type { LedgerName } from './limits-do.ts'
 import type { Limits, Settlement, Who } from './limits.ts'
 import { generarLogo, LOGO_HOLD_MARGIN_MS, LOGO_MAX_LLAMADAS_IMAGEN, logoSettings } from './logo.ts'
 import type { LogoEnv, LogoResult } from './logo.ts'
+import { armarPedidos, NOMBRE_HOLD_MARGIN_MS, NOMBRE_LLAMADAS, nombreSettings, pedirNombres, planDeTextos } from './logo-nombre.ts'
+import type { NombreEnv, NombreResult } from './logo-nombre.ts'
 import { firmarLogo, verificarLogo } from './logo-token.ts'
 import { renderSystemPrompt } from './prompt.ts'
 import { verifyTurnstile } from './turnstile.ts'
 
 export { LimitsDO } from './limits-do.ts'
 
-export interface Env extends LogoEnv {
+export interface Env extends LogoEnv, NombreEnv {
   /** HMAC of logo_token (W6). Its own secret: not IP_HASH_SECRET */
   LOGO_SIGNING_SECRET?: string
   /** How long a logo_token lasts (7 days, PROVISIONAL) */
@@ -71,6 +76,7 @@ const BRAND_NAME_MAX = 40
 const SYSTEM_PROMPT = renderSystemPrompt(TEMPLATE, TYPE_PAIRS, PALETTES)
 const RESPONSE_SCHEMA = toGeminiSchema(SCHEMA)
 const CATALOG = { pairs: TYPE_PAIRS, palettes: PALETTES }
+const PAIR_IDS: ReadonlySet<number> = new Set(TYPE_PAIRS.map((pair) => pair.id))
 
 // ─── Responses ──────────────────────────────────────────────────────────────
 
@@ -195,6 +201,18 @@ const LOGO_LEDGER: LedgerSpec = {
   callsPerGeneration: LOGO_MAX_LLAMADAS_IMAGEN,
 }
 
+/** W6, step 12c: its own attempts and a global cap in calls to /nombre (3 per request). PROVISIONAL values: P2 is open. */
+const NOMBRE_LEDGER: LedgerSpec = {
+  ledger: 'nombre',
+  perClient: 'NOMBRE_PER_24H',
+  perIp: 'NOMBRE_IP_PER_DAY',
+  global: 'NOMBRE_GLOBAL_PER_DAY',
+  hold: 'NOMBRE_HOLD_MS',
+  budget: 'NOMBRE_TIMEOUT_BUDGET_MS',
+  holdMarginMs: NOMBRE_HOLD_MARGIN_MS,
+  callsPerGeneration: NOMBRE_LLAMADAS,
+}
+
 /**
  * A value that can't work counts as broken, so it is reported instead of failing later: a cap
  * below one generation's worst case would never open, and a hold shorter than the budget plus its
@@ -298,6 +316,23 @@ function logLogo(resultado: LogoResult, totalMs: number, settlement: Settlement 
   )
 }
 
+/**
+ * One line per /logo-nombre request that reached Modal, whatever the outcome (W6, step 12c). Never the texts (name, tagline,
+ * seal), the logo, the token, the clientId, the IP, a URL or a key: `llamadas` only carries role, result, code and time.
+ */
+function logNombre(resultado: NombreResult, totalMs: number, settlement: Settlement | null): void {
+  console.log(
+    JSON.stringify({
+      event: 'logo_nombre',
+      outcome: resultado.kind,
+      charged: settlement?.outcome === 'charged',
+      global_calls_today: settlement?.globalCallsToday ?? null,
+      total_ms: totalMs,
+      llamadas: resultado.llamadas,
+    }),
+  )
+}
+
 // ─── Handlers ───────────────────────────────────────────────────────────────
 
 interface GenerateBody {
@@ -312,6 +347,11 @@ interface LogoBody {
   turnstileToken?: unknown
   logo?: unknown
   logo_token?: unknown
+}
+
+interface LogoNombreBody extends LogoBody {
+  par_titular?: unknown
+  par_texto?: unknown
 }
 
 async function readBody<T extends object>(request: Request): Promise<T | null> {
@@ -545,6 +585,95 @@ async function handleLogo(request: Request, env: Env): Promise<Response> {
   }
 }
 
+const isPairId = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && PAIR_IDS.has(value)
+
+/**
+ * W6, step 12c. The same order as /logo: clientId -> pairs -> configuration -> the logo's signature (before anything is called)
+ * -> Turnstile -> reservation on the `nombre` ledger -> the 3 calls to /nombre (src/logo-nombre.ts) -> settle. The texts come
+ * from the signed logo: whatever else the body carries is ignored (as /logo does). Only a request whose 3 answers are good
+ * spends the attempt; its calls count on the global cap whatever the result.
+ */
+async function handleLogoNombre(request: Request, env: Env): Promise<Response> {
+  const body = await readBody<LogoNombreBody>(request)
+  if (!isClientId(body?.clientId)) return fail('invalid_params', 400, CLIENT_ID_MESSAGE)
+  if (!isPairId(body.par_titular) || !isPairId(body.par_texto)) {
+    return fail('invalid_params', 400, 'Los campos «par_titular» y «par_texto» tienen que ser ids de pares tipográficos del catálogo.')
+  }
+
+  const settings = nombreSettings(env)
+  const signing = readLogoSigning(env)
+  const access = readLedger(env, NOMBRE_LEDGER)
+  const turnstileSecret = env.TURNSTILE_SECRET_KEY?.trim() || null
+  let plan: ReturnType<typeof planDeTextos> | null = null
+  try {
+    plan = planDeTextos(PLANTILLAS.textos)
+  } catch (error) {
+    console.error('afterhours-ai: textos de logo_plantillas.json no válidos', error)
+  }
+  if ('missing' in settings || 'missing' in signing || 'missing' in access || turnstileSecret === null || plan === null) {
+    const missing = [
+      ...('missing' in settings ? settings.missing : []),
+      ...('missing' in signing ? signing.missing : []),
+      ...('missing' in access ? access.missing : []),
+      ...(turnstileSecret === null ? ['TURNSTILE_SECRET_KEY'] : []),
+      ...(plan === null ? ['textos de logo_plantillas.json'] : []),
+    ]
+    return fail('missing_config', 500, `Faltan o no son válidas estas variables del Worker: ${missing.join(', ')}.`)
+  }
+
+  const verificacion = await verificarLogo(body.logo, body.logo_token, signing.secret, Date.now())
+  if (!verificacion.ok) {
+    console.error(JSON.stringify({ event: 'logo_token_invalid', reason: verificacion.motivo }))
+    return fail('logo_token_invalid', 403, 'Este logo no es el que propuso la IA o ya venció. Generá la propuesta de nuevo.')
+  }
+
+  const { client } = access
+  const who = await whoIsAsking(request, body.clientId, access.ipSecret)
+
+  const captcha = await verifyTurnstile(body.turnstileToken, turnstileSecret, request.headers.get('CF-Connecting-IP'))
+  if (!captcha.ok) {
+    console.error(JSON.stringify({ event: 'captcha_failed', reason: captcha.reason }))
+    return fail('captcha_failed', 403, 'No pudimos verificar que sos una persona. Probá de nuevo.', {
+      quota: await quotaIfAvailable(client, who),
+    })
+  }
+
+  // If the ledger fails this throws, on purpose: without it, Modal is not called.
+  const reservation = await client.reserve(who)
+  if (!reservation.ok) {
+    return reservation.code === 'global_limit'
+      ? fail('global_limit', 429, 'Los logos completos llegaron a su límite de hoy. El resto de la app sigue funcionando.', { quota: reservation.quota })
+      : fail('quota_exceeded', 429, 'Ya armaste tus logos completos por ahora. El resto de la app sigue funcionando.', { quota: reservation.quota })
+  }
+
+  const started = Date.now()
+  const pedidos = armarPedidos(plan, verificacion.logo, { titular: body.par_titular, texto: body.par_texto })
+  const resultado = await pedirNombres(pedidos, settings, started + settings.budgetMs, (input, init) => fetch(input, init))
+  const totalMs = Date.now() - started
+
+  let settlement: Settlement | null = null
+  try {
+    settlement = await client.settle(reservation.holdId, who, { valid: resultado.kind === 'ok', calls: resultado.llamadas.length })
+  } catch (error) {
+    console.error('afterhours-ai: no se pudo cerrar la reserva del logo completo', error)
+  }
+  logNombre(resultado, totalMs, settlement)
+  const quota = settlement?.quota ?? reservation.quota
+
+  switch (resultado.kind) {
+    case 'ok': {
+      const response: LogoNombreResponse = { nombre: resultado.nombre, tagline: resultado.tagline, sello: resultado.sello, ...quota }
+      return json(response)
+    }
+    case 'glifo_faltante':
+      return fail('ai_invalid_output', 502, 'La tipografía no tiene un carácter del nombre, el tagline o el sello. No se descontó el intento: probá de nuevo.', { quota })
+    case 'no_disponible':
+      return fail('ai_unavailable', 503, 'Los contornos del nombre no están disponibles en este momento. Probá de nuevo en unos minutos.', { quota })
+    case 'error_pedido':
+      return fail('ai_unavailable', 500, 'Algo falló dentro del Worker.', { quota })
+  }
+}
+
 async function handleQuota(request: Request, url: URL, env: Env): Promise<Response> {
   const clientId = url.searchParams.get('clientId')
   if (!isClientId(clientId)) return fail('invalid_params', 400, CLIENT_ID_MESSAGE)
@@ -571,7 +700,7 @@ export default {
         service: 'afterhours-ai',
         ok: true,
         keyConfigured: Boolean(env.GEMINI_API_KEY?.trim()),
-        endpoints: ['/generate', '/quota', '/logo'],
+        endpoints: ['/generate', '/quota', '/logo', '/logo-nombre'],
       })
       return withCors(status, allowed ? origin : null)
     }
@@ -610,8 +739,10 @@ export default {
         response = request.method === 'GET' ? await handleQuota(request, url, env) : fail('method_not_allowed', 405, 'Solo se aceptan pedidos GET.')
       } else if (url.pathname === '/logo') {
         response = request.method === 'POST' ? await handleLogo(request, env) : fail('method_not_allowed', 405, 'Solo se aceptan pedidos POST.')
+      } else if (url.pathname === '/logo-nombre') {
+        response = request.method === 'POST' ? await handleLogoNombre(request, env) : fail('method_not_allowed', 405, 'Solo se aceptan pedidos POST.')
       } else {
-        response = fail('not_found', 404, 'Esta dirección no existe. Usá /generate, /logo o /quota.')
+        response = fail('not_found', 404, 'Esta dirección no existe. Usá /generate, /logo, /logo-nombre o /quota.')
       }
     } catch (error) {
       console.error('afterhours-ai: error inesperado', error)

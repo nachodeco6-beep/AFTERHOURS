@@ -1,8 +1,9 @@
 /**
  * The single Durable Object that holds the ledgers (D17), and how the Worker talks to it.
  * Browser, IP and global limits live in one object so they are checked in one transaction.
- * Two ledgers in the same object and the same SQLite, each with its own tables: `texto` (/generate, as before W6) and
- * `logo` (/logo, W6 step 9: its own attempts and a global cap in image calls). One never spends the other's attempts.
+ * Three ledgers in the same object and the same SQLite, each with its own tables: `texto` (/generate, as before W6),
+ * `logo` (/logo, W6 step 9: its own attempts and a global cap in image calls) and `nombre` (/logo-nombre, step 12c: its own
+ * attempts and a global cap in calls to /nombre). One never spends the other's attempts.
  *
  * A plain class with fetch(): extending DurableObject means importing `cloudflare:workers`,
  * which doesn't load in the Node tests. The Worker never holds the object open while it waits
@@ -11,10 +12,10 @@
 import { Ledger } from './limits.ts'
 import type { LedgerStorage, Limits, Quota, Reservation, Settlement, Who } from './limits.ts'
 
-export type LedgerName = 'texto' | 'logo'
+export type LedgerName = 'texto' | 'logo' | 'nombre'
 
 /** The table prefix of each ledger. The text one keeps the names it had before W6. */
-const PREFIJO: Readonly<Record<LedgerName, string>> = { texto: '', logo: 'logo_' }
+const PREFIJO: Readonly<Record<LedgerName, string>> = { texto: '', logo: 'logo_', nombre: 'nombre_' }
 
 type LimitsMessage = { ledger: LedgerName } & (
   | { op: 'peek'; who: Who; limits: Limits }
@@ -30,6 +31,7 @@ export class LimitsDO {
     this.ledgers = {
       texto: new Ledger(state.storage, clock, PREFIJO.texto),
       logo: new Ledger(state.storage, clock, PREFIJO.logo),
+      nombre: new Ledger(state.storage, clock, PREFIJO.nombre),
     }
   }
 
