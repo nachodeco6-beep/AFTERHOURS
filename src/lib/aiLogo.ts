@@ -11,7 +11,7 @@
  */
 import type { LogoOption, QuotaInfo } from '../../shared/types.ts'
 import { AiFailure, generateLogo, tokenVenceEn, type AiFailureCode, type AiTransport } from './aiApi.ts'
-import { opcionEditable, type SavedLogo } from './logoShape.ts'
+import { leerLogo, opcionEditable, type SavedLogo } from './logoShape.ts'
 import { contraste, masClaro, masOscuro } from './logoArmado.ts'
 import { TurnstileError } from './turnstileError.ts'
 
@@ -101,6 +101,16 @@ export function nombreArchivo(marca: string): string {
       .slice(0, 40)
       .replace(/-+$/, '') || 'logo'
   return `${base}-simbolo.svg`
+}
+
+/**
+ * The logo a proposal brings to the project: its brief and the Worker's token, nothing chosen yet. Null if either is
+ * missing or the brief is off the schema (an older Worker with no logo, a broken answer): the board is then the classic one.
+ */
+export function logoDePropuesta(p: { brandbook: { logo?: unknown }; logo_token?: unknown }): SavedLogo | null {
+  const brief = leerLogo(p.brandbook.logo)
+  if (!brief || typeof p.logo_token !== 'string' || p.logo_token === '') return null
+  return { brief, token: p.logo_token, elegida: null, ofrecidas: [] }
 }
 
 const editable = (o: LogoOption, brief: SavedLogo['brief']) => opcionEditable(o, brief)

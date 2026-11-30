@@ -18,6 +18,7 @@ export interface Picked extends Entry {
 }
 
 import type { Brandbook } from '../../shared/types'
+import type { ArchivoLogo, LogoSnapshot, VistaLogo } from '../lib/aiLogo'
 import type { AiRequestState, DivergenceDismissal, PaletteOrigin } from '../lib/aiProposal'
 import type { PaletteEdit } from '../lib/colorLab'
 import type { Template } from '../lib/compose'
@@ -96,6 +97,19 @@ export interface StudioAiApi {
   addSuggestedTag: (tag: string) => boolean
 }
 
+/** The AI logo of the open project (W6, step 12). The UI over it is Nacho's. */
+export interface StudioLogoApi {
+  /** False when the env isn't set: no logo is offered and the web is the classic one (D8). */
+  available: boolean
+  snapshot: LogoSnapshot
+  /** Asks for the options of the logo's brief. getToken comes from the Turnstile widget (a fresh token per request). */
+  pedir: (getToken: () => Promise<string>) => Promise<void>
+  elegir: (indice: number) => boolean
+  /** The chosen symbol in the palette's color. Asks for nothing. */
+  vista: (colores: string[]) => VistaLogo | null
+  descarga: (colores: string[]) => ArchivoLogo | null
+}
+
 export interface StudioApi {
   idea: string
   setIdea: (idea: string) => void
@@ -142,6 +156,7 @@ export interface StudioApi {
   removeSaved: (id: string) => WriteResult
 
   ai: StudioAiApi
+  logo: StudioLogoApi
 }
 
 export const StudioContext = createContext<StudioApi | null>(null)

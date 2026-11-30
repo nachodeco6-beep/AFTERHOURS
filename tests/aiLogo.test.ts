@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AiTransport } from '../src/lib/aiApi.ts'
-import { createLogoStore, nombreArchivo, recolorear, type LogoSnapshot } from '../src/lib/aiLogo.ts'
+import { createLogoStore, logoDePropuesta, nombreArchivo, recolorear, type LogoSnapshot } from '../src/lib/aiLogo.ts'
 import { contraste, masClaro, masOscuro } from '../src/lib/logoArmado.ts'
 import { makeRecord, readBoards, signature, contentOf, writeBoards, type BoardContent, type KeyValue, type SavedLogo } from '../src/lib/saved.ts'
 import { svgEditable } from '../src/lib/svgEditable.ts'
@@ -439,4 +439,26 @@ test('the snapshot is stable between changes and subscribers hear every change u
   salir()
   store.elegir(1)
   assert.equal(oidos, 4, 'ya no escucha')
+})
+
+// ─── De la propuesta al proyecto ────────────────────────────────────────────
+
+test('the logo of an applied proposal is its brief and its token, with nothing chosen yet', () => {
+  assert.deepEqual(logoDePropuesta({ brandbook: { logo: LOGO_BRIEF }, logo_token: TOKEN }), { brief: LOGO_BRIEF, token: TOKEN, elegida: null, ofrecidas: [] })
+})
+
+test('a proposal without a usable logo or token gives no logo (an older Worker, a broken answer)', () => {
+  assert.equal(logoDePropuesta({ brandbook: {}, logo_token: TOKEN }), null)
+  assert.equal(logoDePropuesta({ brandbook: { logo: { ...LOGO_BRIEF, stroke: 'thin' } }, logo_token: TOKEN }), null)
+  assert.equal(logoDePropuesta({ brandbook: { logo: LOGO_BRIEF } }), null)
+  assert.equal(logoDePropuesta({ brandbook: { logo: LOGO_BRIEF }, logo_token: '' }), null)
+  assert.equal(logoDePropuesta({ brandbook: { logo: LOGO_BRIEF }, logo_token: 7 }), null)
+})
+
+test('restoring a saved logo gives back the same logo: reopening a project is not an unsaved change', () => {
+  const store = nuevoStore(fakeFetch(respond(200, OK)).fn)
+  const g = guardado({ elegida: OPCIONES[1], ofrecidas: OPCIONES.map((o) => o.dhash) })
+  store.restaurar(g)
+  assert.deepEqual(store.getSnapshot().guardado, g)
+  assert.equal(signature(content(store.getSnapshot().guardado)), signature(content(g)))
 })

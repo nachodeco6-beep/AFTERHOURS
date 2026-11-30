@@ -1,0 +1,74 @@
+/**
+ * The AI logo for whoever draws the panel (Nacho): the request's state, the options, the chosen symbol in the palette's
+ * color and its download. The logic is src/lib/aiLogo.ts (a store, tested without a browser); the request itself lives
+ * in StudioProvider so navigating doesn't lose a logo that was already charged.
+ */
+import { useCallback } from 'react'
+import type { LogoOption, QuotaInfo } from '../../shared/types'
+import type { ArchivoLogo, EstadoLogo, MotivoNoPuede, VistaLogo } from '../lib/aiLogo'
+import { useStudio } from './useStudio'
+
+export interface AiLogoApi {
+  /** False = the AI isn't configured: don't draw anything, the web is the classic one (D8). */
+  available: boolean
+  estado: EstadoLogo
+  /** The brand name of the logo's brief; null = no AI proposal applied to this project. */
+  marca: string | null
+  /** The options of the last answer, to choose from (not saved: only the chosen one is). */
+  opciones: LogoOption[]
+  /** The chosen option, also after reopening a saved project. */
+  elegida: LogoOption | null
+  /** The logo quota (not the text one); null until /logo answers once. */
+  cupo: QuotaInfo | null
+  puedePedir: boolean
+  motivo: MotivoNoPuede | null
+  pedir: () => Promise<void>
+  elegir: (indice: number) => boolean
+  /** The chosen symbol painted for these palette colors. No request: recoloring is local. */
+  vista: (colores: string[]) => VistaLogo | null
+  /** Saves the chosen symbol, in these palette colors, as an .svg file in the editor's format. False with none chosen. */
+  descargar: (colores: string[]) => boolean
+}
+
+/** The browser saves `archivo`. Needs a DOM: the demo checks it in a real browser. */
+export function guardarArchivo(archivo: ArchivoLogo): void {
+  const url = URL.createObjectURL(new Blob([archivo.svg], { type: archivo.tipo }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = archivo.nombre
+  document.body.append(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 0)
+}
+
+/** `getToken` comes from the Turnstile widget: a fresh token for each request. */
+export function useAiLogo(getToken: () => Promise<string>): AiLogoApi {
+  const { logo } = useStudio()
+  const { snapshot } = logo
+
+  const pedir = useCallback(() => logo.pedir(getToken), [logo, getToken])
+  const descargar = useCallback(
+    (colores: string[]) => {
+      const archivo = logo.descarga(colores)
+      if (archivo) guardarArchivo(archivo)
+      return archivo !== null
+    },
+    [logo],
+  )
+
+  return {
+    available: logo.available,
+    estado: snapshot.estado,
+    marca: snapshot.guardado?.brief.brand_name ?? null,
+    opciones: snapshot.opciones,
+    elegida: snapshot.guardado?.elegida ?? null,
+    cupo: snapshot.cupo,
+    puedePedir: snapshot.puedePedir,
+    motivo: snapshot.motivo,
+    pedir,
+    elegir: logo.elegir,
+    vista: logo.vista,
+    descargar,
+  }
+}

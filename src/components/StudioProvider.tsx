@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { QuotaInfo, SearchResponse } from '../../shared/types'
 import { StudioContext, type Board, type Include, type Picked, type StudioApi, type TagResult, type ToggleResult } from '../hooks/useStudio'
 import { AiFailure, generate, getClientId, getQuota } from '../lib/aiApi'
+import { createLogoStore, logoDePropuesta } from '../lib/aiLogo'
 import { AI_API_URL, AI_CONFIGURED } from '../lib/aiConfig'
 import { applyProposal, conceptProblem, nextPaletteOrigin, reduceAiRequest, suggestedQueries, type AiRequestEvent, type AiRequestState, type ProposalPatch } from '../lib/aiProposal'
 import { basisOf } from '../lib/colorLab'
@@ -186,13 +187,21 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       setBoard((b) => (b ? { ...b, ...nextPaletteOrigin(b, patch, basisOf(selectionRef.current.map((s) => s.photo.id))) } : b)),
     [],
   )
-  const dismantleBoard = useCallback(() => setBoard(null), [])
 
   // ─── Saved boards ─────────────────────────────────────────────────────────
 
   const ideaTags = useMemo(() => parseTags(idea).searchable, [idea])
   const concept = ideaTags.length ? ideaTags : tags
   const [storage] = useState(browserStorage)
+  // the AI logo of the project (W6, step 12). It lives here, like the text request, so navigating doesn't lose a logo already charged
+  const [logoStore] = useState(() => createLogoStore({ transport: { baseUrl: AI_API_URL }, clientId: () => getClientId(storage) }))
+  const logoSnapshot = useSyncExternalStore(logoStore.subscribe, logoStore.getSnapshot)
+
+  const dismantleBoard = useCallback(() => {
+    // the logo belongs to the board it was made for: closing the board closes it (a proposal waiting for «Armar» keeps its own)
+    if (boardRef.current) logoStore.restaurar(null)
+    setBoard(null)
+  }, [logoStore])
   const [saved, setSaved] = useState<SavedBoard[]>(() => readBoards(storage))
   // signature of the board as last saved or opened: anything else is an unsaved change
   const [savedSignature, setSavedSignature] = useState<string | null>(null)
@@ -215,10 +224,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         aiPalette: board.aiPalette,
         ai: board.ai,
         divergenceDismissal: board.divergenceDismissal,
-        logo: null, // paso 12: el logo todavía no se conecta al tablero
+        logo: logoSnapshot.guardado,
         extras: board.extras,
       },
-    [board, concept, selection],
+    [board, concept, selection, logoSnapshot.guardado],
   )
   const dirty = content !== null && (board?.savedId == null || signature(content) !== savedSignature)
 
@@ -266,9 +275,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         savedId: r.id,
         buildId: (prev?.buildId ?? 0) + 1,
       }))
+      logoStore.restaurar(r.logo)
       setSavedSignature(signature(contentOf(r)))
     },
-    [saved],
+    [saved, logoStore],
   )
 
   const duplicateSaved = useCallback((id: string) => commit(duplicateBoard(saved, id, newId(), Date.now())), [saved, commit])
@@ -360,11 +370,14 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     if (!patch) return
     if (boardRef.current) setBoard((b) => (b ? { ...b, ...patch } : b))
     else setPendingAi(patch)
+    // a proposal that brings a logo replaces the one of the project; one that does not (an older Worker) leaves it alone
+    const logoNuevo = logoDePropuesta(aiState.proposal)
+    if (logoNuevo) logoStore.restaurar(logoNuevo)
     // N1: with no tags of the user's own, the AI queries are the search; with
     // some, theirs stay and the AI's wait as suggestions (no Unsplash spent)
     if (!tags.length) search(brandbook.search_queries.slice(0, MAX_TAGS))
     setAiState({ status: 'idle' })
-  }, [aiState, tags, search])
+  }, [aiState, tags, search, logoStore])
 
   const discardAi = useCallback(() => setAiState({ status: 'idle' }), [])
 
@@ -394,6 +407,18 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       addSuggestedTag,
     }),
     [aiState, aiQuota, proposeAi, applyAi, discardAi, suggestedTags, addSuggestedTag],
+  )
+
+  const logo = useMemo<StudioApi['logo']>(
+    () => ({
+      available: AI_CONFIGURED,
+      snapshot: logoSnapshot,
+      pedir: logoStore.pedir,
+      elegir: logoStore.elegir,
+      vista: logoStore.vista,
+      descarga: logoStore.descarga,
+    }),
+    [logoSnapshot, logoStore],
   )
 
   const searching = results?.some((r) => r.status === 'loading') ?? false
@@ -430,6 +455,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       renameSaved,
       removeSaved,
       ai,
+      logo,
     }),
     [
       idea,
@@ -461,6 +487,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       renameSaved,
       removeSaved,
       ai,
+      logo,
     ],
   )
 
