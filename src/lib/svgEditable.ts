@@ -262,7 +262,7 @@ export function normalizarSimbolo(svgVtracer: string, o: OpcionesNormalizar): st
 // ----- Lector XML estricto. ----- //
 class ErrorXml extends Error {}
 
-interface Nodo {
+export interface Nodo {
   nombre: string
   atributos: Map<string, string>
   hijos: Nodo[]
@@ -352,7 +352,7 @@ function elemento(t: string, i: number): [Nodo, number] {
   }
 }
 
-function leerXml(t: string): Nodo {
+export function leerXml(t: string): Nodo {
   let i = 0
   const m = en(DECLARACION, t, 0)
   if (m) i = m[0].length

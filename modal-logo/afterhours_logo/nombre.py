@@ -9,8 +9,8 @@ la titular del par, el kerning de la fuente y el espaciado de `tratamiento_texto
          una letra y sus marcas combinantes son un solo cluster
       -> un `d` por glifo en 1000 unidades por em, y hacia abajo, linea de base en y = 0, x = 0 al inicio
 
-Espaciado (V5-N, Nacho, 25/11; PROVISIONAL): ajustado -0,02 em, normal 0, amplio +0,12 em. Cuando el paso 11 cree
-shared/ai/logo_plantillas.json, se le suma la paridad con ESPACIADO_EM.
+Espaciado (V5-N, Nacho, 25/11; PROVISIONAL): ajustado -0,02 em, normal 0, amplio +0,12 em. Paridad con
+shared/ai/logo_plantillas.json (paso 11) en tests/test_armado.py.
 
 Titulo (Santino, 28/11 y 29/11; PROVISIONAL hasta Nacho): por palabra, separada por espacios Unicode (el duro tambien) o
 guiones, la primera letra en titlecase Unicode (ß -> Ss, ﬁ -> Fi) y el resto como vino; si el nombre entero esta en
