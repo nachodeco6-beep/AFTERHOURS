@@ -376,6 +376,7 @@ function chequearGlifos(g: Glifos, rol: Rol): number {
   if (g.unidades_em !== 1000) throw new Error(`${rol}: se esperaban 1000 unidades por em, llegaron ${g.unidades_em}`)
   const alto = g.metricas.alto_mayuscula
   if (alto === null || !(alto > 0)) throw new Error(`${rol}: sin alto de mayúscula`)
+  if (!(g.metricas.avance > 0)) throw new Error(`${rol}: avance ${g.metricas.avance} (tiene que ser > 0)`)
   if (!g.glifos.some((x) => x.d !== null)) throw new Error(`${rol}: ningún glifo tiene contorno`)
   if (rol === 'nombre' && !(TRATAMIENTOS as readonly (string | null)[]).includes(g.tratamiento)) {
     throw new Error(`nombre: tratamiento desconocido ${g.tratamiento}`)
@@ -448,13 +449,14 @@ function simboloEn(s: Simbolo, alto: number, x: number, y: number, alinear: 'izq
   return { piezas: s.ds.map((d) => ({ d, m })), caja: [x0, y, x0 + w, y + alto] }
 }
 
-function tagline(t: Glifos, capNominal: number, anchoMax: number, x: number, baseNombre: number, sep: number,
+/** El tagline con el borde de arriba de su tinta a `sep` del borde de abajo de la tinta del nombre (de tinta a tinta). */
+function tagline(t: Glifos, capNominal: number, anchoMax: number, x: number, tintaAbajoNombre: number, sep: number,
   alinear: 'izquierda' | 'centro'): { piezas: Pieza[]; f: number } {
   const alto = t.metricas.alto_mayuscula!
   const s0 = capNominal / alto
   const l = linea(t.glifos)
   const f = Math.min(1, anchoMax / (ancho(l.caja) * s0))
-  const base = baseNombre + sep + capNominal * f
+  const base = tintaAbajoNombre + sep - l.caja[1] * s0 * f
   return { piezas: escalarEn(l, s0 * f, x, base, alinear), f }
 }
 
@@ -477,8 +479,8 @@ function horizontal(e: EntradaArmado, s: Simbolo, conTagline: boolean): Plano {
   const plano: Plano = { simbolo: sim.piezas, nombre, tagline: [], sello: [], extra: [],
     medidas: { alto_simbolo: h.alto_simbolo, nombre: { f, lineas: n } } }
   if (conTagline) {
-    const t = tagline(e.tagline, h.tagline_proporcion * cap, anchoMax, x, base0 + (n - 1) * paso,
-      h.tagline_separacion * U, 'izquierda')
+    const tintaAbajo = base0 + (n - 1) * paso + lineas[n - 1].caja[3] * s0 * f
+    const t = tagline(e.tagline, h.tagline_proporcion * cap, anchoMax, x, tintaAbajo, h.tagline_separacion * U, 'izquierda')
     plano.tagline = t.piezas
     plano.medidas.tagline = { f: t.f }
   }
@@ -496,13 +498,16 @@ function vertical(e: EntradaArmado, s: Simbolo, conTagline: boolean): Plano {
   const { lineas, f } = cortarNombre(e.nombre, s0, anchoMax)
   const capF = cap * f
   const paso = P.nombre_largo.interlineado_mayuscula * capF
-  const base0 = sim.caja[3] + v.separacion * U + capF
+  // De tinta a tinta: el borde de arriba de la tinta de la primera línea (con acentos y virgulillas) a `separacion` del
+  // borde de abajo de la tinta del símbolo.
+  const base0 = sim.caja[3] + v.separacion * U - lineas[0].caja[1] * s0 * f
   const nombre = lineas.flatMap((l, i) => escalarEn(l, s0 * f, 0, base0 + i * paso, 'centro'))
   const plano: Plano = { simbolo: sim.piezas, nombre, tagline: [], sello: [], extra: [],
     medidas: { alto_simbolo: altoSimbolo, nombre: { f, lineas: lineas.length } } }
   if (conTagline) {
-    const t = tagline(e.tagline, v.tagline_proporcion * cap, anchoMax, 0, base0 + (lineas.length - 1) * paso,
-      v.tagline_separacion * U, 'centro')
+    const ultima = lineas[lineas.length - 1]
+    const tintaAbajo = base0 + (lineas.length - 1) * paso + ultima.caja[3] * s0 * f
+    const t = tagline(e.tagline, v.tagline_proporcion * cap, anchoMax, 0, tintaAbajo, v.tagline_separacion * U, 'centro')
     plano.tagline = t.piezas
     plano.medidas.tagline = { f: t.f }
   }
@@ -517,11 +522,20 @@ function sello(e: EntradaArmado, s: Simbolo): Plano {
   const hS = s.caja[3] - s.caja[1]
   const k = (c.circulo_interno * U) / Math.hypot(w, hS)
   const mS: Matriz = [k, 0, 0, k, -((s.caja[0] + s.caja[2]) / 2) * k, -((s.caja[1] + s.caja[3]) / 2) * k]
-  const r = c.radio_base * U
-  let esc = (c.alto_mayuscula * U) / e.sello.metricas.alto_mayuscula!
+  const h0 = c.alto_mayuscula * U
+  let esc = h0 / e.sello.metricas.alto_mayuscula!
   let largo = e.sello.metricas.avance * esc
   const arcoMax = (c.arco_max_grados * Math.PI) / 180
-  const f = largo / r > arcoMax ? (arcoMax * r) / largo : 1
+  // Con f = 1 la línea de base va en radio_base. Si el texto no entra en el arco, se achica y la mayúscula achicada sigue
+  // centrada en la banda: r = centro - h f / 2, con centro = radio_base + alto_mayuscula / 2. Como f y r dependen uno del otro
+  // (el arco es largo f / r), se resuelve en forma cerrada: f = arco centro / (largo + arco h / 2).
+  const centro = c.radio_base * U + h0 / 2
+  let r = c.radio_base * U
+  let f = 1
+  if (largo / r > arcoMax) {
+    f = (arcoMax * centro) / (largo + (arcoMax * h0) / 2)
+    r = centro - (h0 * f) / 2
+  }
   esc *= f
   largo *= f
   const piezas: Pieza[] = e.sello.glifos.filter((g) => g.d !== null).map((g) => {
@@ -584,8 +598,11 @@ function escribir(variante: Variante, plano: Plano, s: Simbolo, e: EntradaArmado
   return { svg: lineas.join('\n') + '\n', ancho: Number(W), alto: Number(H), medidas: plano.medidas }
 }
 
-function chica(svg: string, lado: '16' | '32', e: EntradaArmado, color: string): VarianteArmada {
+function chica(svg: string, lado: string, e: EntradaArmado, color: string, grande: Simbolo): VarianteArmada {
   const { simbolo: s, raiz, paths } = leerSimbolo(svg, 'chico')
+  if (s.dhash !== grande.dhash || s.caso !== grande.caso || s.textura !== grande.textura) {
+    throw new Error(`la chica de ${lado} no es del mismo símbolo que la grande (dhash, caso o textura distintos)`)
+  }
   const vb = raiz.atributos.get('viewBox')!.split(' ')
   const w = raiz.atributos.get('width')!
   const h = raiz.atributos.get('height')!
@@ -600,6 +617,12 @@ function chica(svg: string, lado: '16' | '32', e: EntradaArmado, color: string):
   return { svg: out, ancho: Number(w), alto: Number(h), medidas: {} }
 }
 
+/** La chica sale de chica.lados del JSON y va sin aire: con aire distinto de 0 no se sabe armar (el aire achicaría el trazo). */
+export function chequearChica(c: { lados: readonly number[]; aire: number }): void {
+  if (c.aire !== 0) throw new Error(`chica.aire = ${c.aire}: la chica con aire no está implementada (va sin aire)`)
+  if (!c.lados.length) throw new Error('chica.lados está vacío')
+}
+
 /** Las 8 variantes del logo con el color de la paleta. Toda salida pasa svgEditable, o lanza un error. */
 export function armarLogo(e: EntradaArmado): LogoArmado {
   if (!Array.isArray(e.colores) || e.colores.length < 2) throw new Error('la paleta necesita al menos 2 colores')
@@ -610,6 +633,13 @@ export function armarLogo(e: EntradaArmado): LogoArmado {
   chequearGlifos(e.nombre, 'nombre')
   chequearGlifos(e.tagline, 'tagline')
   chequearGlifos(e.sello, 'sello')
+  chequearChica(P.chica)
+  const chicas: Record<string, VarianteArmada> = {}
+  for (const lado of P.chica.lados.map(String)) {
+    const entrada = (e.simbolo.chica as Record<string, { svg: string } | undefined>)[lado]
+    if (!entrada) throw new Error(`no hay chica de ${lado} px en el símbolo`)
+    chicas[`isotipo-${lado}`] = chica(entrada.svg, lado, e, color, s)
+  }
   const variantes = {
     horizontal: escribir('horizontal', horizontal(e, s, false), s, e, color),
     'horizontal-tagline': escribir('horizontal-tagline', horizontal(e, s, true), s, e, color),
@@ -617,9 +647,10 @@ export function armarLogo(e: EntradaArmado): LogoArmado {
     'vertical-tagline': escribir('vertical-tagline', vertical(e, s, true), s, e, color),
     sello: escribir('sello', sello(e, s), s, e, color),
     isotipo: escribir('isotipo', isotipo(s), s, e, color),
-    'isotipo-16': chica(e.simbolo.chica['16'].svg, '16', e, color),
-    'isotipo-32': chica(e.simbolo.chica['32'].svg, '32', e, color),
-  } satisfies Record<Variante, VarianteArmada>
+    ...chicas,
+  } as Record<Variante, VarianteArmada>
+  const claves = Object.keys(variantes).sort().join()
+  if (claves !== [...VARIANTES].sort().join()) throw new Error(`las variantes armadas son ${claves}, no las ${VARIANTES.length} esperadas`)
   for (const v of VARIANTES) {
     const violaciones = svgEditable(variantes[v].svg, { fill: color, topeNodos: e.topeNodos ?? null })
     if (violaciones.length) throw new Error(`la variante ${v} no pasa svgEditable: ${violaciones.join(', ')}`)

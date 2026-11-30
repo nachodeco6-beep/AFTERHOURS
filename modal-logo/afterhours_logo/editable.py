@@ -206,6 +206,16 @@ class ErrorXml(ValueError):
     pass
 
 
+# Char de XML 1.0: #x9 | #xA | #xD | [#x20-#xD7FF] | [#xE000-#xFFFD] | [#x10000-#x10FFFF]. Lo demas (\x00-\x08, \x0B, \x0C,
+# \x0E-\x1F, sustitutos sueltos, \uFFFE y \uFFFF) no puede estar en un documento, ni escrito ni como referencia numerica.
+# Mismo chequeo que src/lib/svgEditable.ts (casos en tests/fixtures/svg_editable.json).
+ILEGAL_XML = re.compile("[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+
+
+def _es_char_xml(cp):
+    return cp in (9, 10, 13) or 0x20 <= cp <= 0xD7FF or 0xE000 <= cp <= 0xFFFD or 0x10000 <= cp <= 0x10FFFF
+
+
 def _decodificar(texto):
     partes, i = [], 0
     while True:
@@ -221,7 +231,7 @@ def _decodificar(texto):
             partes.append(ENTIDADES[m.group(1)])
         else:
             cp = int(m.group(2)) if m.group(2) else int(m.group(3), 16)
-            if cp == 0 or cp > 0x10FFFF or 0xD800 <= cp <= 0xDFFF:
+            if not _es_char_xml(cp):
                 raise ErrorXml("caracter numerico invalido")
             partes.append(chr(cp))
         i = m.end()
@@ -292,6 +302,8 @@ def _elemento(t, i):
 
 def leer_xml(texto):
     """Arbol {nombre, atributos, hijos, texto} de un documento del subconjunto permitido, o ErrorXml."""
+    if ILEGAL_XML.search(texto):
+        raise ErrorXml("caracter que XML 1.0 no admite")
     i = 0
     m = DECLARACION.match(texto)
     if m:

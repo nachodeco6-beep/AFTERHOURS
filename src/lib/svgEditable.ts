@@ -262,6 +262,13 @@ export function normalizarSimbolo(svgVtracer: string, o: OpcionesNormalizar): st
 // ----- Lector XML estricto. ----- //
 class ErrorXml extends Error {}
 
+// Char de XML 1.0: #x9 | #xA | #xD | [#x20-#xD7FF] | [#xE000-#xFFFD] | [#x10000-#x10FFFF]. Lo demás (\x00-\x08, \x0B, \x0C,
+// \x0E-\x1F, sustitutos sueltos, \uFFFE y \uFFFF) no puede estar en un documento, ni escrito ni como referencia numérica.
+// Mismo chequeo que modal-logo/afterhours_logo/editable.py (casos en modal-logo/tests/fixtures/svg_editable.json).
+const ILEGAL_XML = /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u
+const esCharXml = (cp: number) =>
+  cp === 9 || cp === 10 || cp === 13 || (cp >= 0x20 && cp <= 0xd7ff) || (cp >= 0xe000 && cp <= 0xfffd) || (cp >= 0x10000 && cp <= 0x10ffff)
+
 export interface Nodo {
   nombre: string
   atributos: Map<string, string>
@@ -290,7 +297,7 @@ function decodificar(t: string): string {
       partes.push(ENTIDADES[m[1]])
     } else {
       const cp = m[2] ? parseInt(m[2], 10) : parseInt(m[3], 16)
-      if (cp === 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) throw new ErrorXml('caracter numérico inválido')
+      if (!esCharXml(cp)) throw new ErrorXml('caracter numérico inválido')
       partes.push(String.fromCodePoint(cp))
     }
     i = j + m[0].length
@@ -353,6 +360,7 @@ function elemento(t: string, i: number): [Nodo, number] {
 }
 
 export function leerXml(t: string): Nodo {
+  if (ILEGAL_XML.test(t)) throw new ErrorXml('caracter que XML 1.0 no admite')
   let i = 0
   const m = en(DECLARACION, t, 0)
   if (m) i = m[0].length

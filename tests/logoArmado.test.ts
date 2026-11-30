@@ -9,8 +9,8 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { luminance } from '../src/lib/color.ts'
 import {
-  armarLogo, cajaD, comandosD, contraste, cortarNombre, masClaro, masOscuro, PLANTILLAS, reglasDe, tipografiaDe,
-  transformarD, VARIANTES, type Caja, type EntradaArmado, type Glifo, type Glifos, type LogoArmado, type Variante,
+  armarLogo, cajaD, chequearChica, comandosD, contraste, cortarNombre, masClaro, masOscuro, PLANTILLAS, reglasDe, tipografiaDe,
+  transformarD, VARIANTES, type Caja, type Matriz, type EntradaArmado, type Glifo, type Glifos, type LogoArmado, type Variante,
 } from '../src/lib/logoArmado.ts'
 import { leerXml, svgEditable, type Nodo } from '../src/lib/svgEditable.ts'
 import { paridad } from '../scripts/logo_armado_fixture.ts'
@@ -21,7 +21,7 @@ const PALETA = ['#F1F0E8', '#090909', '#C7FF3D', '#2A2A28', '#8F8E87'] // after-
 
 interface Fixture {
   simbolos: { id: string; caso: 'cuadrado' | 'ancho' | 'alto'; svg: string; chica: { '16': { svg: string }; '32': { svg: string } } }[]
-  nombres: Record<'corto' | 'medio' | 'largo', Glifos>
+  nombres: Record<'corto' | 'medio' | 'largo' | 'musgo' | 'descendentes', Glifos>
   tagline: Glifos
   sello: Glifos
 }
@@ -111,6 +111,30 @@ test('cajaD usa los extremos de las curvas, no los puntos de control', () => {
   cerca(s[3], 400 / 9, 'máximo de la S', 1e-9)
 })
 
+test('P5: transformarD con C, Q, S y T rotados, y el punto actual para el H/V que sigue', () => {
+  const R90: Matriz = [0, 1, -1, 0, 0, 0] // x' = -y, y' = x (a mano)
+  assert.equal(transformarD('M0 0 C10 0 20 10 20 20', R90), 'M0 0 C0 10 -10 20 -20 20')
+  assert.equal(transformarD('M0 0 Q10 0 10 10', R90), 'M0 0 Q0 10 -10 10')
+  assert.equal(transformarD('M0 0 S10 0 10 10', R90), 'M0 0 S0 10 -10 10')
+  assert.equal(transformarD('M0 0 Q10 0 10 10 T20 20', R90), 'M0 0 Q0 10 -10 10 T-20 20')
+  // el punto actual después de una curva sale de su último punto: V usa la x y H usa la y de ese punto
+  assert.equal(transformarD('M0 0 C10 0 20 10 20 20 V30', R90), 'M0 0 C0 10 -10 20 -20 20 L-30 20')
+  assert.equal(transformarD('M0 0 C10 0 20 10 20 20 H30', R90), 'M0 0 C0 10 -10 20 -20 20 L-20 30')
+  assert.equal(transformarD('M0 0 Q10 0 10 10 V20', R90), 'M0 0 Q0 10 -10 10 L-20 10')
+  assert.equal(transformarD('M0 0 S10 0 10 10 H30', R90), 'M0 0 S0 10 -10 10 L-10 30')
+  // con una escala distinta en cada eje y una traslación
+  assert.equal(transformarD('M1 2 C3 4 5 6 7 8', [2, 0, 0, 3, 10, 20]), 'M12 26 C16 32 20 38 24 44')
+})
+
+test('P5: transformarD con varios M y Z: el inicio de cada subpath', () => {
+  const R90: Matriz = [0, 1, -1, 0, 0, 0]
+  // el segundo M cambia el inicio: después de su Z, el H sale de (5, 5) y no de (0, 0)
+  assert.equal(transformarD('M0 0 L10 0 Z M5 5 L5 10 Z H20', R90), 'M0 0 L0 10 Z M-5 5 L-10 5 Z L-5 20')
+  // un M con varios pares (los siguientes son L implícitos)
+  assert.equal(transformarD('M0 0 10 0 10 10', R90), 'M0 0 0 10 -10 10')
+  assert.equal(transformarD('M0 0 L4 0 Z M10 10 V20 Z V5', R90), 'M0 0 L0 4 Z M-10 10 L-20 10 Z L-5 10')
+})
+
 test('transformarD: escala y traslada; con rotación H y V pasan a L; S y T quedan', () => {
   assert.equal(transformarD('M0 0 H10 V20 Z', [2, 0, 0, 2, 1, 1]), 'M1 1 H21 V41 Z')
   assert.equal(transformarD('M0 0 H10 V20 Z', [0, 1, -1, 0, 0, 0]), 'M0 0 L0 10 L-20 10 Z')
@@ -182,6 +206,28 @@ test('reglasDe: cada variante con sus reglas, los números puestos y la fuente',
   assert.ok(reglasDe('horizontal').some((r) => r.texto.startsWith('Aire de 0.25') && r.claude))
 })
 
+test('reglas: la unidad (100 px) y el color son PROVISIONAL (Claude), no V5-N (S1 y S2 de la revisión)', () => {
+  const comunes = reglasDe('horizontal')
+  const unidad = comunes.find((r) => r.texto.includes('100 px'))
+  assert.ok(unidad, 'no hay regla de la unidad')
+  assert.equal(unidad.claude, true)
+  assert.ok(unidad.fuente.startsWith('PROVISIONAL'), unidad.fuente)
+  const color = comunes.find((r) => r.texto.startsWith('Color:'))
+  assert.ok(color, 'no hay regla de color')
+  assert.equal(color.claude, true)
+  assert.ok(color.fuente.startsWith('PROVISIONAL'), color.fuente)
+})
+
+test('reglas: ningún número del JSON escrito como literal en el texto (P4: el 35 % sale de tagline_proporcion)', () => {
+  for (const [grupo, reglas] of Object.entries(PLANTILLAS.reglas)) {
+    for (const r of reglas) assert.doesNotMatch(r.texto, /%/, `${grupo}: ${r.texto}`)
+  }
+  const h = reglasDe('horizontal-tagline').map((r) => r.texto).join('\n')
+  assert.match(h, /La proporción 0\.35 es del alto de mayúscula del nombre sin achicar/)
+  const v = reglasDe('vertical-tagline').map((r) => r.texto).join('\n')
+  assert.match(v, /La proporción 0\.35 es del alto de mayúscula del nombre sin achicar/)
+})
+
 // ----- Variantes con los 3 símbolos reales de L0. ----- //
 for (const caso of ['cuadrado', 'ancho', 'alto'] as const) {
   test(`horizontal con el símbolo ${caso}: V5-N`, () => {
@@ -212,7 +258,7 @@ for (const caso of ['cuadrado', 'ancho', 'alto'] as const) {
     const th = t[0] // "Hecho …": la H es el primer path del tagline
     cerca(alto(h.caja), 0.4 * U, 'alto de mayúscula del nombre')
     cerca(alto(th.caja), 0.35 * 0.4 * U, 'tagline al 35 % del alto de mayúscula')
-    cerca(th.caja[1] - h.caja[3], 0.1 * U, 'tagline 0,1 debajo de la línea de base')
+    cerca(caja(t)[1] - n[3], 0.1 * U, 'tagline 0,1 debajo, de tinta a tinta')
     cerca(caja(t)[0], n[0], 'tagline alineado a la izquierda con el nombre')
     cerca(n[0] - s[2], (caso === 'ancho' ? 0.2 : 0.25) * U, 'separación')
     assert.equal(t.every((p) => p.glifo === undefined), true)
@@ -225,17 +271,16 @@ for (const caso of ['cuadrado', 'ancho', 'alto'] as const) {
     const h = primerH(m, 'ah-nombre')
     cerca(alto(s), (caso === 'alto' ? 0.8 : 1) * U, 'alto del símbolo')
     cerca(alto(h.caja), 0.3 * U, 'alto de mayúscula (no se achica con el símbolo alto)')
-    cerca(h.caja[1] - s[3], 0.3 * U, 'separación (no se achica con el símbolo alto)')
+    cerca(n[1] - s[3], 0.3 * U, 'separación de tinta a tinta (no se achica con el símbolo alto)')
     cerca(centroX(n), centroX(s), 'nombre centrado')
   })
 
   test(`vertical-tagline con el símbolo ${caso}: V5-N`, () => {
     const m = medir(armado(caso).variantes['vertical-tagline'].svg)
     const s = caja(m.grupos.get('ah-simbolo')!)
-    const h = primerH(m, 'ah-nombre')
     const t = m.grupos.get('ah-tagline')!
     cerca(alto(t[0].caja), 0.35 * 0.3 * U, 'tagline al 35 % del alto de mayúscula')
-    cerca(t[0].caja[1] - h.caja[3], 0.12 * U, 'tagline 0,12 debajo')
+    cerca(caja(t)[1] - caja(m.grupos.get('ah-nombre')!)[3], 0.12 * U, 'tagline 0,12 debajo, de tinta a tinta')
     cerca(centroX(caja(t)), centroX(s), 'tagline centrado')
   })
 
@@ -327,6 +372,45 @@ test('entradas rotas: error claro', () => {
   assert.throws(() => armarLogo(entrada('cuadrado', { ...FX.nombres.medio, metricas: { alto_mayuscula: null, avance: 1 } })), /alto de mayúscula/)
   assert.throws(() => armarLogo(entrada('cuadrado', FX.nombres.medio, { colores: ['#000000'] })), /2 colores/)
   assert.throws(() => armarLogo(entrada('cuadrado', FX.nombres.medio, { colores: ['#000000', 'negro'] })), /color no válido/)
+})
+
+test('P2: la chica tiene que ser del mismo símbolo que la grande (dhash, caso y textura)', () => {
+  const cuad = simbolo('cuadrado')
+  // otra chica (de otro símbolo): cambia dhash y caso
+  assert.throws(() => armarLogo({ ...entrada('cuadrado'), simbolo: { svg: cuad.svg, chica: simbolo('ancho').chica } }), /mismo símbolo/)
+  for (const [atributo, valor] of [['data-ah-dhash', '0123456789abcdef'], ['data-ah-caso', 'alto'], ['data-ah-textura', 'rough']]) {
+    const chica = { ...cuad.chica, '16': { svg: cuad.chica['16'].svg.replace(new RegExp(`${atributo}="[^"]*"`), `${atributo}="${valor}"`) } }
+    assert.notEqual(chica['16'].svg, cuad.chica['16'].svg, atributo)
+    assert.throws(() => armarLogo({ ...entrada('cuadrado'), simbolo: { svg: cuad.svg, chica } }), /mismo símbolo/, atributo)
+  }
+  // la 32 también
+  const chica32 = { ...cuad.chica, '32': { svg: cuad.chica['32'].svg.replace(/data-ah-dhash="[^"]*"/, 'data-ah-dhash="0123456789abcdef"') } }
+  assert.throws(() => armarLogo({ ...entrada('cuadrado'), simbolo: { svg: cuad.svg, chica: chica32 } }), /mismo símbolo/)
+})
+
+test('P4: chica.aire distinto de 0 es un error (no está implementado) y chica.lados no puede estar vacío', () => {
+  assert.doesNotThrow(() => chequearChica({ lados: [16, 32], aire: 0 }))
+  assert.throws(() => chequearChica({ lados: [16, 32], aire: 0.1 }), /chica con aire no está implementada/)
+  assert.throws(() => chequearChica({ lados: [16, 32], aire: -1 }), /chica con aire/)
+  assert.throws(() => chequearChica({ lados: [], aire: 0 }), /lados está vacío/)
+  assert.deepEqual(PLANTILLAS.chica, { lados: [16, 32], aire: 0 })
+})
+
+test('P3: metricas.avance tiene que ser > 0 en nombre, tagline y sello', () => {
+  for (const rol of ['nombre', 'tagline', 'sello'] as const) {
+    const base = rol === 'nombre' ? FX.nombres.medio : rol === 'tagline' ? FX.tagline : FX.sello
+    for (const avance of [0, -5]) {
+      const roto = { ...base, metricas: { ...base.metricas, avance } }
+      const e = rol === 'nombre' ? entrada('cuadrado', roto) : { ...entrada('cuadrado'), [rol]: roto }
+      assert.throws(() => armarLogo(e), new RegExp(`${rol}: avance`), `${rol} avance ${avance}`)
+    }
+  }
+})
+
+test('P5: un carácter ilegal en XML 1.0 en el título hace fallar svgEditable (no se esconde)', () => {
+  assert.throws(() => armarLogo({ ...entrada('cuadrado'), titulo: 'Hola\x01Mundo' }), /no pasa svgEditable: xml/)
+  assert.throws(() => armarLogo({ ...entrada('cuadrado'), titulo: 'Hola\u{FFFE}Mundo' }), /no pasa svgEditable: xml/)
+  assert.doesNotThrow(() => armarLogo({ ...entrada('cuadrado'), titulo: 'Hola\tMundo ñ 😀' }))
 })
 
 test('glifos: data-ah-glifo escapado, espacios sin path e ids correlativos', () => {
@@ -427,7 +511,15 @@ test('nombre en 2 líneas en la vertical: cada línea centrada, interlineado 1,7
   const s = caja(m.grupos.get('ah-simbolo')!)
   const n = m.grupos.get('ah-nombre')!
   const [l1, l2] = [caja(n.slice(0, 10)), caja(n.slice(10))]
-  const f = v.medidas.nombre!.f
+  // f a mano (P1): 1 línea mediría (8.000 + 300 + 4.000) × 30/700 = 527 px, f 0,57 < 0,6 -> 2 líneas; la más larga mide
+  // 8.000 × 30/700 = 342,9 px y el ancho máximo de la vertical es 3 U -> f = 300 / 342,857 = 0,875
+  const f = (3 * U) / (8000 * (30 / 700))
+  cerca(f, 0.875, 'f calculado a mano', 1e-12)
+  assert.equal(v.medidas.nombre!.lineas, 2)
+  cerca(v.medidas.nombre!.f, f, 'factor de la salida', 1e-9)
+  cerca(l1[2] - l1[0], 3 * U, 'ancho máximo de la vertical (3 U)')
+  cerca(alto(l1), 0.3 * U * f, 'alto de mayúscula achicado')
+  cerca(l1[1] - s[3], 0.3 * U, 'separación de tinta a tinta')
   cerca(centroX(l1), centroX(s), 'línea 1 centrada')
   cerca(centroX(l2), centroX(s), 'línea 2 centrada')
   cerca(l2[3] - l1[3], 1.7 * 0.3 * U * f, 'interlineado')
@@ -452,7 +544,7 @@ test('tagline largo: se achica hasta el ancho máximo, en 1 línea', () => {
   const tg = caja(m.grupos.get('ah-tagline')!)
   cerca(tg[2] - tg[0], 4 * U, 'ancho del tagline')
   cerca(alto(tg), 0.14 * U * f, 'alto achicado')
-  cerca(tg[1] - primerH(m, 'ah-nombre').caja[3], 0.1 * U, 'separación medida a la mayúscula achicada')
+  cerca(tg[1] - caja(m.grupos.get('ah-nombre')!)[3], 0.1 * U, 'separación de tinta a tinta (tagline achicado)')
 })
 
 // ----- Sello con glifos sintéticos: posición exacta de cada glifo sobre el anillo. ----- //
@@ -482,13 +574,43 @@ test('sello: cada glifo centrado en su ángulo, base en el radio 0,81 y el texto
   cerca(p0[1], p3[1], 'simetría en y')
 })
 
-test('sello: un texto que pasa de 300° se achica hasta entrar', () => {
-  const g = sinteticos('A'.repeat(24), 700) // 16800 unidades; esc 18/700 -> 432 px de arco; 300° a 81 px = 424,1
+test('sello: un texto que pasa de 300° se achica hasta entrar, medido sobre el SVG (S4) y centrado en la banda (D3)', () => {
+  const g = sinteticos('A'.repeat(24), 700) // 16.800 unidades; esc 18/700 -> 432 px de arco; 300° a 81 px = 424,1 -> no entra
   const r = armarLogo({ ...entrada('cuadrado'), sello: g })
-  const arco = (300 * Math.PI) / 180 * 0.81 * U
-  const f = arco / (16800 * (0.18 * U / 700))
-  assert.ok(f < 1)
+  // A mano: la mayúscula achicada tiene que seguir centrada en la banda [0,6; 1,2] U (centro 0,9 U), o sea que el radio baja
+  // a medida que el texto se achica: r = 0,9 U - h f / 2; y el arco del texto (largo f / r) llena justo los 300°.
+  const arco = (300 * Math.PI) / 180
+  const h0 = 0.18 * U
+  const largo0 = 16800 * (h0 / 700)
+  const f = (arco * 0.9 * U) / (largo0 + (arco * h0) / 2)
+  const rBase = 0.9 * U - (h0 * f) / 2
+  assert.ok(f < 1 && f > 0.97, `f = ${f}`)
   cerca(r.variantes.sello.medidas.sello!.f, f, 'factor', 1e-9)
+
+  const m = medir(r.variantes.sello.svg)
+  const c = 1.45 * U
+  const glifos = m.grupos.get('ah-sello')!
+  assert.equal(glifos.length, 24)
+  const pts = (p: PathMedido) => comandosD(p.d).filter(([cmd]) => cmd !== 'Z').map(([, a]) => [a[0] - c, a[1] - c])
+  const medio = (a: number[], b: number[]) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+  for (const p of glifos) {
+    const [p0, p1, p2, p3] = pts(p) // base izquierda, base derecha, tope derecho, tope izquierdo
+    const rb = Math.hypot(...medio(p0, p1))
+    const rt = Math.hypot(...medio(p2, p3))
+    cerca(rb, rBase, `${p.id}: radio de la base`, 0.05)
+    cerca(rt - rb, h0 * f, `${p.id}: la altura radial se achica con f (no queda en 0,18 U)`, 0.05)
+    cerca((rb + rt) / 2, 0.9 * U, `${p.id}: la mayúscula sigue centrada en la banda`, 0.05)
+  }
+  // el arco, del borde izquierdo del primer glifo al borde derecho del último, es de 300° (en grados, con 0,2° por el redondeo
+  // de las esquinas de la caja contra el arco)
+  const ang = (q: number[]) => Math.atan2(q[0], -q[1]) // 0 = arriba, sentido horario
+  const [primero, ultimo] = [pts(glifos[0])[0], pts(glifos[23])[1]]
+  const grados = ((ang(ultimo) - ang(primero)) * 180) / Math.PI
+  cerca(grados, 300, 'arco total del texto', 0.2)
+  assert.ok(grados <= 300.2, `arco ${grados}°`)
+  // y el texto sigue centrado arriba
+  cerca(ang(ultimo) + ang(primero), 0, 'texto centrado arriba', 1e-3)
+
   const corto = armarLogo(entrada('cuadrado'))
   assert.equal(corto.variantes.sello.medidas.sello!.f, 1)
 })
@@ -512,6 +634,138 @@ test('tagline con el nombre achicado: el 35 % es del alto de mayúscula sin achi
     const n = m.grupos.get('ah-nombre')!
     const th = m.grupos.get('ah-tagline')![0]
     cerca(alto(th.caja), 0.35 * cap * U, `${v}: tagline al 35 % del nombre sin achicar`)
-    cerca(th.caja[1] - caja(n.slice(10))[3], sep * U, `${v}: separación desde la última línea`)
+    cerca(caja(m.grupos.get('ah-tagline')!)[1] - caja(n.slice(10))[3], sep * U, `${v}: separación de tinta a tinta desde la última línea`)
   }
+})
+
+// ----- S3 + D1 (revisión de Gemini): las separaciones se miden de TINTA a TINTA. ----- //
+// La tinta se mide por muestreo denso de las curvas (independiente de cajaD), con ±0,5 px de tolerancia.
+function tintaDensa(d: string): Caja {
+  const xs: number[] = []
+  const ys: number[] = []
+  const N = 1000
+  let cx = 0
+  let cy = 0
+  let sx = 0
+  let sy = 0
+  let ctl: [number, number] | null = null
+  let previo = ''
+  const PASO: Record<string, number> = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2 }
+  for (const [c, nums] of comandosD(d)) {
+    if (c === 'Z') {
+      cx = sx
+      cy = sy
+      ctl = null
+      previo = c
+      continue
+    }
+    for (let i = 0; i < nums.length; i += PASO[c]) {
+      const a = nums.slice(i, i + PASO[c])
+      if (c === 'M' || c === 'L' || c === 'H' || c === 'V') {
+        const x = c === 'V' ? cx : a[0]
+        const y = c === 'H' ? cy : c === 'V' ? a[0] : a[1]
+        if (c === 'M' && i === 0) {
+          sx = x
+          sy = y
+        }
+        cx = x
+        cy = y
+        xs.push(x)
+        ys.push(y)
+        ctl = null
+      } else if (c === 'C' || c === 'S') {
+        const c1 = c === 'C' ? [a[0], a[1]] : ctl && (previo === 'C' || previo === 'S') ? [2 * cx - ctl[0], 2 * cy - ctl[1]] : [cx, cy]
+        const c2 = c === 'C' ? [a[2], a[3]] : [a[0], a[1]]
+        const fin = c === 'C' ? [a[4], a[5]] : [a[2], a[3]]
+        for (let k = 0; k <= N; k += 1) {
+          const t = k / N
+          const u = 1 - t
+          xs.push(u ** 3 * cx + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t ** 3 * fin[0])
+          ys.push(u ** 3 * cy + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t ** 3 * fin[1])
+        }
+        ctl = [c2[0], c2[1]]
+        cx = fin[0]
+        cy = fin[1]
+      } else {
+        const q: number[] = c === 'Q' ? [a[0], a[1]] : ctl && (previo === 'Q' || previo === 'T') ? [2 * cx - ctl[0], 2 * cy - ctl[1]] : [cx, cy]
+        const fin = c === 'Q' ? [a[2], a[3]] : [a[0], a[1]]
+        for (let k = 0; k <= N; k += 1) {
+          const t = k / N
+          const u = 1 - t
+          xs.push(u * u * cx + 2 * u * t * q[0] + t * t * fin[0])
+          ys.push(u * u * cy + 2 * u * t * q[1] + t * t * fin[1])
+        }
+        ctl = [q[0], q[1]]
+        cx = fin[0]
+        cy = fin[1]
+      }
+      previo = c
+    }
+  }
+  // con bucles: un símbolo tiene cientos de miles de muestras y el spread de Math.min desborda la pila
+  const ext = (v: number[]): [number, number] => v.reduce<[number, number]>((m, x) => [Math.min(m[0], x), Math.max(m[1], x)], [Infinity, -Infinity])
+  const [x0, x1] = ext(xs)
+  const [y0, y1] = ext(ys)
+  return [x0, y0, x1, y1]
+}
+
+function tinta(paths: PathMedido[]): Caja {
+  const cs = paths.map((p) => tintaDensa(p.d))
+  return [Math.min(...cs.map((c) => c[0])), Math.min(...cs.map((c) => c[1])),
+    Math.max(...cs.map((c) => c[2])), Math.max(...cs.map((c) => c[3]))]
+}
+
+const MEDIO_PX = 0.5
+const NOMBRES_S3 = ['medio', 'musgo', 'descendentes', 'largo'] as const
+
+test('tintaDensa coincide con cajaD en una curva (el muestreo del test es independiente y correcto)', () => {
+  const d = 'M0 0 C0 100 100 100 100 0 S200 -100 200 0 Q250 50 300 0 T400 0'
+  const a = tintaDensa(d)
+  const b = cajaD(d)
+  for (let i = 0; i < 4; i += 1) cerca(a[i], b[i], 'caja ' + i, 0.01)
+})
+
+for (const caso of ['cuadrado', 'ancho', 'alto'] as const) {
+  for (const clave of NOMBRES_S3) {
+    test(`vertical con el símbolo ${caso} y el nombre ${clave}: a 0,3 del símbolo de tinta a tinta (virgulillas y sin ascendentes)`, () => {
+      const m = medir(armarLogo(entrada(caso, FX.nombres[clave])).variantes.vertical.svg)
+      const gap = tinta(m.grupos.get('ah-nombre')!)[1] - tinta(m.grupos.get('ah-simbolo')!)[3]
+      cerca(gap, 0.3 * U, `separación real símbolo-nombre (${gap.toFixed(2)} px)`, MEDIO_PX)
+    })
+
+    test(`vertical-tagline con el símbolo ${caso} y el nombre ${clave}: tagline a 0,12 de la tinta del nombre (con descendentes)`, () => {
+      const m = medir(armarLogo(entrada(caso, FX.nombres[clave])).variantes['vertical-tagline'].svg)
+      const gap = tinta(m.grupos.get('ah-tagline')!)[1] - tinta(m.grupos.get('ah-nombre')!)[3]
+      cerca(gap, 0.12 * U, `separación real nombre-tagline (${gap.toFixed(2)} px)`, MEDIO_PX)
+    })
+
+    test(`horizontal-tagline con el símbolo ${caso} y el nombre ${clave}: tagline a 0,1 de la tinta del nombre, sin pisarlo`, () => {
+      const m = medir(armarLogo(entrada(caso, FX.nombres[clave])).variantes['horizontal-tagline'].svg)
+      const gap = tinta(m.grupos.get('ah-tagline')!)[1] - tinta(m.grupos.get('ah-nombre')!)[3]
+      cerca(gap, 0.1 * U, `separación real nombre-tagline (${gap.toFixed(2)} px)`, MEDIO_PX)
+      assert.ok(gap > 0, 'la tinta del tagline no pisa la del nombre')
+    })
+  }
+}
+
+test('S3: en 2 líneas, la tinta de arriba que se mide es la de la PRIMERA línea (la segunda es más alta)', () => {
+  // línea 1: 10 rectángulos de 700 de alto; línea 2: 10 de 1.000 (más altos): sus bordes de arriba son distintos
+  const g = sinteticos('AAAAAAAAAA BBBBBBBBBB', 800, 300)
+  let despues = false
+  const glifos = g.glifos.map((x) => {
+    if (x.d === null) {
+      despues = true
+      return x
+    }
+    return despues ? { ...x, d: rect(x.x, 800, 1000) } : x
+  })
+  const r = armarLogo(entrada('cuadrado', { ...g, glifos }))
+  assert.equal(r.variantes.vertical.medidas.nombre!.lineas, 2)
+  const m = medir(r.variantes.vertical.svg)
+  const n = m.grupos.get('ah-nombre')!
+  const [l1, l2] = [tinta(n.slice(0, 10)), tinta(n.slice(10))]
+  const f = r.variantes.vertical.medidas.nombre!.f
+  cerca(alto(l2) / alto(l1), 1000 / 700, 'la línea 2 es más alta', 1e-6)
+  cerca(l1[1] - tinta(m.grupos.get('ah-simbolo')!)[3], 0.3 * U, 'la tinta de arriba de la línea 1 a 0,3 del símbolo', MEDIO_PX)
+  assert.ok(f < 1)
 })

@@ -1077,6 +1077,95 @@
    "violaciones": [
     "vacio"
    ]
+  },
+  {
+   "nombre": "caracter ilegal en XML 1.0: control x01 en el titulo",
+   "reemplazos": [
+    [
+     ">\n  <g id=\"ah-simbolo\"",
+     ">\n  <title>A\u0001B</title>\n  <g id=\"ah-simbolo\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "xml"
+   ]
+  },
+  {
+   "nombre": "caracter ilegal en XML 1.0: control x1f en un atributo",
+   "reemplazos": [
+    [
+     "data-ah-caso=\"cuadrado\"",
+     "data-ah-caso=\"cuadr\u001fado\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "xml"
+   ]
+  },
+  {
+   "nombre": "caracter ilegal en XML 1.0: U+FFFE en el titulo",
+   "reemplazos": [
+    [
+     ">\n  <g id=\"ah-simbolo\"",
+     ">\n  <title>A￾B</title>\n  <g id=\"ah-simbolo\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "xml"
+   ]
+  },
+  {
+   "nombre": "caracter ilegal en XML 1.0: sustituto suelto en el titulo",
+   "reemplazos": [
+    [
+     ">\n  <g id=\"ah-simbolo\"",
+     ">\n  <title>A\ud800B</title>\n  <g id=\"ah-simbolo\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "xml"
+   ]
+  },
+  {
+   "nombre": "referencia numerica a un caracter ilegal: &#1;",
+   "reemplazos": [
+    [
+     ">\n  <g id=\"ah-simbolo\"",
+     ">\n  <title>A&#1;B</title>\n  <g id=\"ah-simbolo\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "xml"
+   ]
+  },
+  {
+   "nombre": "referencia hexadecimal a un caracter ilegal: &#xFFFE;",
+   "reemplazos": [
+    [
+     ">\n  <g id=\"ah-simbolo\"",
+     ">\n  <title>A&#xFFFE;B</title>\n  <g id=\"ah-simbolo\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": [
+    "xml"
+   ]
+  },
+  {
+   "nombre": "titulo con tab, salto, enie, emoji y referencias validas",
+   "reemplazos": [
+    [
+     ">\n  <g id=\"ah-simbolo\"",
+     ">\n  <title>A\tB\nC ñ 😀 &#9;&#x1F600;</title>\n  <g id=\"ah-simbolo\""
+    ]
+   ],
+   "opciones": {},
+   "violaciones": []
   }
  ],
  "enteros": [
