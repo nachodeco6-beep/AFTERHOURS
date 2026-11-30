@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { DEFAULT_TYPE_STYLE } from '../src/lib/typography.ts'
 import {
   contentOf,
   duplicateBoard,
   makeRecord,
+  SAVED_VERSION,
   readBoards,
   readRecord,
   removeBoard,
@@ -16,7 +18,7 @@ import {
   type BoardContent,
   type KeyValue,
 } from '../src/lib/saved.ts'
-import { photo, L, P } from './helpers.ts'
+import { photo, L, P, opcionReal, LOGO_BRIEF } from './helpers.ts'
 
 const content = (over: Partial<BoardContent> = {}): BoardContent => ({
   title: 'Riviera',
@@ -38,6 +40,7 @@ const content = (over: Partial<BoardContent> = {}): BoardContent => ({
   aiPalette: null,
   ai: null,
   divergenceDismissal: null,
+  logo: null,
   extras: {},
   ...over,
 })
@@ -72,7 +75,7 @@ test('the signature changes with any edit, not with the save time', () => {
 test('older records are migrated: missing fields get their defaults', () => {
   const old = { id: 'old', title: 'Antiguo', template: 'grilla', photos: [{ photo: photo('a'), tag: 'mar' }], pairOffset: 1 }
   const r = readRecord(old)!
-  assert.equal(r.version, 3)
+  assert.equal(r.version, 4)
   assert.equal(r.format, 'horizontal')
   assert.deepEqual(r.include, { palette: true, type: true, keywords: true, notes: false })
   assert.equal(r.fonts, null)
@@ -252,7 +255,7 @@ test('fields this version does not know survive a save, flat in storage (N9)', (
   const raw = JSON.parse(again.getItem(STORAGE_KEY)!)[0]
   assert.deepEqual(raw.logo_v5, { simbolo: 'rayo' })
   assert.ok(!('extras' in raw), 'extras no queda anidado en el storage')
-  assert.equal(raw.version, 3, 'los campos conocidos son los de esta versión')
+  assert.equal(raw.version, 4, 'los campos conocidos son los de esta versión')
 })
 
 test('a known field never loses against an extras collision', () => {
@@ -261,4 +264,112 @@ test('a known field never loses against an extras collision', () => {
   const raw = JSON.parse(store.getItem(STORAGE_KEY)!)[0]
   assert.equal(raw.title, 'Riviera')
   assert.equal(raw.libre, 1)
+})
+
+// ─── v4: el logo (W6 paso 12, D-B) y la migración desde v3 ────────────────────
+
+/** Lo que guardó el código v3 sin tocar (web e48a5b1) con la propuesta real de W3a: ver tests/fixtures/saved_v3.json. */
+const V3_REAL: Record<string, unknown>[] = JSON.parse(readFileSync(new URL('./fixtures/saved_v3.json', import.meta.url), 'utf8'))
+
+const guardado = {
+  brief: LOGO_BRIEF,
+  token: 'v1.1893456000000.firma',
+  elegida: opcionReal(0),
+  ofrecidas: [opcionReal(0).dhash, opcionReal(1).dhash, opcionReal(2).dhash],
+}
+
+test('the v3 fixture is really v3: two records, version 3, no logo field', () => {
+  assert.equal(V3_REAL.length, 2)
+  for (const r of V3_REAL) {
+    assert.equal(r.version, 3)
+    assert.ok(!('logo' in r), 'un registro v3 no tiene logo')
+  }
+})
+
+test('the saved format is v4', () => {
+  assert.equal(SAVED_VERSION, 4)
+})
+
+test('a real v3 project opens the same, now as v4 with no logo', () => {
+  const store = new Memory()
+  store.setItem(STORAGE_KEY, JSON.stringify(V3_REAL))
+  const boards = readBoards(store)
+  assert.equal(boards.length, 2, 'los dos proyectos abren')
+  for (const b of boards) {
+    assert.equal(b.version, 4)
+    assert.equal(b.logo, null, 'un proyecto v3 no tiene logo')
+  }
+  const rawIa = V3_REAL.find((r) => r.id === 'v3-con-ia')!
+  const ia = boards.find((b) => b.id === 'v3-con-ia')!
+  assert.deepEqual(ia.ai, rawIa.ai, 'la propuesta real de W3a queda entera')
+  assert.equal(ia.paletteOrigin, 'ia')
+  assert.deepEqual(ia.fonts, { display: 43, text: 43 })
+  assert.equal(ia.aiPalette?.colors.length, 5)
+  assert.equal(ia.photos.length, 3)
+  assert.equal(ia.title, 'Vinos naturales')
+  const clasico = boards.find((b) => b.id === 'v3-clasico')!
+  assert.equal(clasico.ai, null)
+  assert.equal(clasico.paletteOrigin, 'fotos')
+  assert.equal(clasico.template, 'collage')
+})
+
+test('saving a migrated v3 project writes v4 and loses nothing', () => {
+  const store = new Memory()
+  store.setItem(STORAGE_KEY, JSON.stringify(V3_REAL))
+  writeBoards(store, readBoards(store))
+  const raw = JSON.parse(store.getItem(STORAGE_KEY)!) as Record<string, unknown>[]
+  assert.deepEqual(raw.map((r) => r.version), [4, 4])
+  assert.ok(raw.every((r) => 'logo' in r && r.logo === null), 'el campo queda escrito, vacío')
+  const ia = raw.find((r) => r.id === 'v3-con-ia')!
+  assert.deepEqual(ia.ai, V3_REAL.find((r) => r.id === 'v3-con-ia')!.ai)
+})
+
+test('a v4 round trip keeps the logo whole (brief, token, the chosen option and the offered fingerprints)', () => {
+  const store = new Memory()
+  const c = content({ logo: guardado })
+  writeBoards(store, [makeRecord(c, 'l1', 5)])
+  const [back] = readBoards(store)
+  assert.deepEqual(back.logo, guardado)
+  assert.equal(signature(contentOf(back)), signature(c), 'reabrir no marca cambios sin guardar')
+})
+
+test('a logo asked for but not chosen yet is valid, and the other options are not stored', () => {
+  const sinElegir = { ...guardado, elegida: null }
+  const [back] = readBoards(
+    (() => {
+      const s = new Memory()
+      writeBoards(s, [makeRecord(content({ logo: sinElegir }), 'l2', 5)])
+      return s
+    })(),
+  )
+  assert.deepEqual(back.logo, sinElegir)
+  assert.equal(JSON.stringify(back.logo).includes(opcionReal(1).svg.slice(0, 80)), false, 'solo la elegida lleva SVG')
+})
+
+test('a corrupt logo is dropped as a field and the board opens anyway', () => {
+  const good = makeRecord(content({ logo: guardado }), 'x', 1)
+  const open = (logo: unknown) => readRecord({ ...good, logo })!
+  assert.equal(open({ ...guardado, brief: { ...LOGO_BRIEF, stroke: 'thin' } }).logo, null, 'brief fuera del schema')
+  assert.equal(open({ ...guardado, token: 12 }).logo, null, 'token que no es texto')
+  assert.equal(open({ ...guardado, token: '' }).logo, null, 'token vacío')
+  assert.equal(open('rayo').logo, null)
+  assert.equal(open({ ...guardado, brief: { ...LOGO_BRIEF, brand_name: '' } }).title, 'Riviera', 'el tablero se abre igual')
+  // lo que se rescata: un solo campo roto no tira el resto
+  assert.equal(open({ ...guardado, elegida: { ...opcionReal(0), dhash: 'xyz' } }).logo?.elegida, null, 'una elegida rota pasa a ninguna')
+  assert.equal(open({ ...guardado, elegida: { ...opcionReal(0), dhash: 'xyz' } }).logo?.token, guardado.token)
+  assert.deepEqual(open({ ...guardado, ofrecidas: ['0123456789abcdef', 7] }).logo?.ofrecidas, [], 'ofrecidas rotas pasan a vacío')
+})
+
+test('the signature changes with the logo', () => {
+  const base = signature(content())
+  assert.notEqual(signature(content({ logo: guardado })), base)
+  assert.notEqual(signature(content({ logo: { ...guardado, elegida: null } })), signature(content({ logo: guardado })))
+})
+
+test('a stored logo key from a newer version is not lost as an extra', () => {
+  // `logo` es campo conocido desde v4: no debe terminar duplicado en extras
+  const store = new Memory()
+  writeBoards(store, [makeRecord(content({ logo: guardado }), 'k', 1)])
+  const [back] = readBoards(store)
+  assert.ok(!('logo' in back.extras))
 })

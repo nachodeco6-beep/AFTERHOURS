@@ -1,0 +1,300 @@
+[
+  {
+    "version": 3,
+    "id": "v3-con-ia",
+    "savedAt": 1731286000000,
+    "template": "editorial",
+    "format": "vertical",
+    "include": {
+      "palette": true,
+      "type": true,
+      "keywords": true,
+      "notes": false
+    },
+    "notes": null,
+    "pairOffset": 0,
+    "fonts": {
+      "display": 43,
+      "text": 43
+    },
+    "typeStyle": {
+      "weight": null,
+      "leading": 1.5,
+      "tracking": 0,
+      "uppercase": false
+    },
+    "photos": [
+      {
+        "photo": {
+          "id": "unsplash:a",
+          "source": "unsplash",
+          "width": 6000,
+          "height": 4000,
+          "color": "#808080",
+          "alt": "test a",
+          "urls": {
+            "thumb": "t/a",
+            "small": "s/a",
+            "regular": "r/a",
+            "full": "f/a"
+          },
+          "author": {
+            "name": "author-a",
+            "profileUrl": "https://unsplash.com/@author-a"
+          },
+          "pageUrl": "https://unsplash.com/photos/a",
+          "unsplashId": "a"
+        },
+        "tag": "wine bar interior warm lighting"
+      },
+      {
+        "photo": {
+          "id": "unsplash:b",
+          "source": "unsplash",
+          "width": 4000,
+          "height": 6000,
+          "color": "#808080",
+          "alt": "test b",
+          "urls": {
+            "thumb": "t/b",
+            "small": "s/b",
+            "regular": "r/b",
+            "full": "f/b"
+          },
+          "author": {
+            "name": "author-b",
+            "profileUrl": "https://unsplash.com/@author-b"
+          },
+          "pageUrl": "https://unsplash.com/photos/b",
+          "unsplashId": "b"
+        },
+        "tag": "wooden wine shelves rustic"
+      },
+      {
+        "photo": {
+          "id": "unsplash:c",
+          "source": "unsplash",
+          "width": 6000,
+          "height": 4000,
+          "color": "#808080",
+          "alt": "test c",
+          "urls": {
+            "thumb": "t/c",
+            "small": "s/c",
+            "regular": "r/c",
+            "full": "f/c"
+          },
+          "author": {
+            "name": "author-c",
+            "profileUrl": "https://unsplash.com/@author-c"
+          },
+          "pageUrl": "https://unsplash.com/photos/c",
+          "unsplashId": "c"
+        },
+        "tag": "wooden wine shelves rustic"
+      }
+    ],
+    "divergenceDismissal": null,
+    "title": "Vinos naturales",
+    "palette": {
+      "colors": [
+        {
+          "hex": "#3B2618",
+          "locked": false,
+          "role": "texto",
+          "photoId": null
+        },
+        {
+          "hex": "#7B5137",
+          "locked": false,
+          "role": null,
+          "photoId": null
+        },
+        {
+          "hex": "#C69C72",
+          "locked": false,
+          "role": "acento",
+          "photoId": null
+        },
+        {
+          "hex": "#EADBC8",
+          "locked": false,
+          "role": "fondo",
+          "photoId": null
+        },
+        {
+          "hex": "#141414",
+          "locked": false,
+          "role": null,
+          "photoId": null
+        }
+      ],
+      "basis": "unsplash:a|unsplash:b|unsplash:c"
+    },
+    "concept": [
+      "vinos naturales",
+      "bodega"
+    ],
+    "paletteOrigin": "ia",
+    "aiPalette": {
+      "colors": [
+        {
+          "hex": "#3B2618",
+          "locked": false,
+          "role": "texto",
+          "photoId": null
+        },
+        {
+          "hex": "#7B5137",
+          "locked": false,
+          "role": null,
+          "photoId": null
+        },
+        {
+          "hex": "#C69C72",
+          "locked": false,
+          "role": "acento",
+          "photoId": null
+        },
+        {
+          "hex": "#EADBC8",
+          "locked": false,
+          "role": "fondo",
+          "photoId": null
+        },
+        {
+          "hex": "#141414",
+          "locked": false,
+          "role": null,
+          "photoId": null
+        }
+      ],
+      "basis": "unsplash:a|unsplash:b|unsplash:c"
+    },
+    "ai": {
+      "mood": "calido",
+      "pair_id": 43,
+      "palette_id": "cafe-con-leche",
+      "concepts": [
+        "Vinos que cuentan historias de la tierra.",
+        "Madera, amigos y la copa justa.",
+        "El refugio de los que saben disfrutar."
+      ],
+      "search_queries": [
+        "wine bar interior warm lighting",
+        "wooden wine shelves rustic",
+        "natural wine bottle close up",
+        "charcuterie board rustic table"
+      ],
+      "applications": [
+        "social",
+        "print",
+        "signage",
+        "packaging"
+      ],
+      "rationale": "La combinación de la tipografía artesanal con la paleta de tonos tierra refuerza la calidez del local y el origen orgánico de los vinos naturales."
+    }
+  },
+  {
+    "version": 3,
+    "id": "v3-clasico",
+    "savedAt": 1731200000000,
+    "template": "collage",
+    "format": "vertical",
+    "include": {
+      "palette": true,
+      "type": true,
+      "keywords": true,
+      "notes": false
+    },
+    "notes": null,
+    "pairOffset": 0,
+    "fonts": null,
+    "typeStyle": {
+      "weight": null,
+      "leading": 1.5,
+      "tracking": 0,
+      "uppercase": false
+    },
+    "photos": [
+      {
+        "photo": {
+          "id": "unsplash:a",
+          "source": "unsplash",
+          "width": 6000,
+          "height": 4000,
+          "color": "#808080",
+          "alt": "test a",
+          "urls": {
+            "thumb": "t/a",
+            "small": "s/a",
+            "regular": "r/a",
+            "full": "f/a"
+          },
+          "author": {
+            "name": "author-a",
+            "profileUrl": "https://unsplash.com/@author-a"
+          },
+          "pageUrl": "https://unsplash.com/photos/a",
+          "unsplashId": "a"
+        },
+        "tag": "wine bar interior warm lighting"
+      },
+      {
+        "photo": {
+          "id": "unsplash:b",
+          "source": "unsplash",
+          "width": 4000,
+          "height": 6000,
+          "color": "#808080",
+          "alt": "test b",
+          "urls": {
+            "thumb": "t/b",
+            "small": "s/b",
+            "regular": "r/b",
+            "full": "f/b"
+          },
+          "author": {
+            "name": "author-b",
+            "profileUrl": "https://unsplash.com/@author-b"
+          },
+          "pageUrl": "https://unsplash.com/photos/b",
+          "unsplashId": "b"
+        },
+        "tag": "wooden wine shelves rustic"
+      },
+      {
+        "photo": {
+          "id": "unsplash:c",
+          "source": "unsplash",
+          "width": 6000,
+          "height": 4000,
+          "color": "#808080",
+          "alt": "test c",
+          "urls": {
+            "thumb": "t/c",
+            "small": "s/c",
+            "regular": "r/c",
+            "full": "f/c"
+          },
+          "author": {
+            "name": "author-c",
+            "profileUrl": "https://unsplash.com/@author-c"
+          },
+          "pageUrl": "https://unsplash.com/photos/c",
+          "unsplashId": "c"
+        },
+        "tag": "wooden wine shelves rustic"
+      }
+    ],
+    "divergenceDismissal": null,
+    "title": "Tablero clásico",
+    "palette": null,
+    "concept": [
+      "surf"
+    ],
+    "paletteOrigin": "fotos",
+    "aiPalette": null,
+    "ai": null
+  }
+]

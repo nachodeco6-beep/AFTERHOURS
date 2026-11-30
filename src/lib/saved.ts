@@ -14,11 +14,12 @@ import { MAX_COLORS, MIN_COLORS, ROLES, type LabColor, type PaletteEdit, type Ro
 import { hexToRgb, rgbToHex } from './color.ts'
 import type { Template } from './compose.ts'
 import { DEFAULT_FORMAT, FORMAT_ORDER, type Format } from './formats.ts'
+import { esDhash, leerLogo, leerOpcion, type SavedLogo } from './logoShape.ts'
 import { DEFAULT_TYPE_STYLE, type PickedFonts, type TypeStyle } from './typography.ts'
 
 export const STORAGE_KEY = 'afterhours.boards'
-/** 1: first version. 2: adds the Color Lab palette. 3: AI fields, and unknown fields survive a save. */
-export const SAVED_VERSION = 3
+/** 1: first version. 2: adds the Color Lab palette. 3: AI fields, and unknown fields survive a save. 4: the logo (W6, step 12). */
+export const SAVED_VERSION = 4
 
 export interface SavedInclude {
   palette: boolean
@@ -53,6 +54,8 @@ export interface SavedBoard {
   ai: Brandbook | null
   /** A dismissed divergence notice: D and the photos of that moment (D23). */
   divergenceDismissal: DivergenceDismissal | null
+  /** The AI logo: its brief and token, the option chosen and the fingerprints offered (v4). Null = none asked for. */
+  logo: SavedLogo | null
   /**
    * Fields this version doesn't know, read from storage and written back flat
    * on save, so an older build never erases what a newer one stored (N9).
@@ -83,6 +86,7 @@ export const signature = (c: BoardContent) =>
     c.aiPalette,
     c.ai,
     c.divergenceDismissal,
+    c.logo,
     c.extras,
   ])
 
@@ -155,6 +159,20 @@ function readBrandbook(v: unknown): Brandbook | null {
   }
 }
 
+/** The stored logo; a corrupt one is dropped as a field, and a broken part of a good one falls back alone. */
+function readLogo(v: unknown): SavedLogo | null {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return null
+  const o = v as Record<string, unknown>
+  const brief = leerLogo(o.brief)
+  if (!brief || !str(o.token) || o.token === '') return null
+  return {
+    brief,
+    token: o.token,
+    elegida: leerOpcion(o.elegida),
+    ofrecidas: Array.isArray(o.ofrecidas) && o.ofrecidas.every(esDhash) ? o.ofrecidas : [],
+  }
+}
+
 function readDismissal(v: unknown): DivergenceDismissal | null {
   if (!isObj(v) || !num(v.d) || !Array.isArray(v.photoIds) || !v.photoIds.every(str)) return null
   return { d: v.d, photoIds: v.photoIds }
@@ -182,12 +200,14 @@ const KNOWN_KEYS = new Set([
   'aiPalette',
   'ai',
   'divergenceDismissal',
+  'logo',
 ])
 
 /**
  * One stored record, migrated to the current version; null if it isn't a
  * usable board. v1 → v2: no Color Lab yet, so the automatic palette.
  * v2 → v3: an edited palette was always by hand, so «manual»; none, «fotos».
+ * v3 → v4: no logo yet, so none (the field is simply absent in older records).
  */
 export function readRecord(v: unknown): SavedBoard | null {
   if (!isObj(v) || !str(v.id) || !Array.isArray(v.photos)) return null
@@ -228,6 +248,7 @@ export function readRecord(v: unknown): SavedBoard | null {
     aiPalette: readPalette(v.aiPalette),
     ai: readBrandbook(v.ai),
     divergenceDismissal: readDismissal(v.divergenceDismissal),
+    logo: readLogo(v.logo),
     extras,
   }
 }

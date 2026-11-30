@@ -215,6 +215,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         aiPalette: board.aiPalette,
         ai: board.ai,
         divergenceDismissal: board.divergenceDismissal,
+        logo: null, // paso 12: el logo todavía no se conecta al tablero
         extras: board.extras,
       },
     [board, concept, selection],
