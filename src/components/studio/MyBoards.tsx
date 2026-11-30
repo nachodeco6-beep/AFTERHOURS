@@ -9,7 +9,9 @@ import { PhotoFrame } from './PhotoFrame'
 const FORMAT_SHORT = { horizontal: '16:9', vertical: '4:5', a4: 'A4' } as const
 const date = new Intl.DateTimeFormat('es-AR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
-const FAILED: Record<Exclude<WriteResult, 'ok'>, string> = {
+const SIN_GLIFOS = 'Se guardó, pero sin los textos del logo completo: no había lugar. Hay que armarlo de nuevo cuando lo necesites.'
+
+const FAILED: Record<Exclude<WriteResult, 'ok' | 'ok-sin-glifos'>, string> = {
   full: 'No se pudo: el navegador se quedó sin espacio. Borrá algún tablero y probá de nuevo.',
   unavailable: 'No se pudo: este navegador no deja guardar datos (puede ser una ventana privada).',
 }
@@ -43,7 +45,7 @@ export function MyBoards({ heading = true, onOpened }: { heading?: boolean; onOp
 
   if (!saved.length) return null
 
-  const report = (res: WriteResult, done: string) => setMessage(res === 'ok' ? done : FAILED[res])
+  const report = (res: WriteResult, done: string) => setMessage(res === 'ok' ? done : res === 'ok-sin-glifos' ? SIN_GLIFOS : FAILED[res])
 
   const openNow = (id: string) => {
     openSaved(id)

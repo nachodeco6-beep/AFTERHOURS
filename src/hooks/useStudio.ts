@@ -18,7 +18,9 @@ export interface Picked extends Entry {
 }
 
 import type { Brandbook } from '../../shared/types'
-import type { ArchivoLogo, LogoSnapshot, VistaLogo } from '../lib/aiLogo'
+import type { ArchivoLogo, ArchivoVariante, LogoSnapshot, VistaLogo } from '../lib/aiLogo'
+import type { LogoArmado } from '../lib/logoArmado'
+import type { ParesTablero } from '../lib/logoShape'
 import type { AiRequestState, DivergenceDismissal, PaletteOrigin } from '../lib/aiProposal'
 import type { PaletteEdit } from '../lib/colorLab'
 import type { Template } from '../lib/compose'
@@ -108,6 +110,17 @@ export interface StudioLogoApi {
   /** The chosen symbol in the palette's color. Asks for nothing. */
   vista: (colores: string[]) => VistaLogo | null
   descarga: (colores: string[]) => ArchivoLogo | null
+  /** The pairs that draw the logo's texts (the board's fonts, or the proposal's pair); null = none, nothing to assemble. */
+  pares: ParesTablero | null
+  /**
+   * Asks for the name, tagline and seal outlined for the chosen symbol and the board's pairs (step 12c). Asks nothing if it
+   * already has them for the same texts and pairs. getToken: a fresh Turnstile token for each request.
+   */
+  armar: (getToken: () => Promise<string>) => Promise<void>
+  /** The 8 variants in these palette colors, or null without glyphs (or with out-of-date ones). Asks for nothing. */
+  armado: (colores: string[]) => LogoArmado | null
+  /** The 8 variants as files (empty when `armado` is null). Asks for nothing. */
+  descargas: (colores: string[]) => ArchivoVariante[]
 }
 
 export interface StudioApi {

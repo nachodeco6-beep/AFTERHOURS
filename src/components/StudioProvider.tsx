@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import type { QuotaInfo, SearchResponse } from '../../shared/types'
 import { StudioContext, type Board, type Include, type Picked, type StudioApi, type TagResult, type ToggleResult } from '../hooks/useStudio'
 import { AiFailure, generate, getClientId, getQuota } from '../lib/aiApi'
-import { createLogoStore, logoDePropuesta } from '../lib/aiLogo'
+import { createLogoStore, logoDePropuesta, paresDeTablero } from '../lib/aiLogo'
 import { AI_API_URL, AI_CONFIGURED } from '../lib/aiConfig'
 import { applyProposal, conceptProblem, nextPaletteOrigin, reduceAiRequest, suggestedQueries, type AiRequestEvent, type AiRequestState, type ProposalPatch } from '../lib/aiProposal'
 import { basisOf } from '../lib/colorLab'
@@ -21,7 +21,7 @@ import {
   renameBoard,
   signature,
   upsert,
-  writeBoards,
+  guardarTablero,
   type BoardContent,
   type SavedBoard,
 } from '../lib/saved'
@@ -231,11 +231,15 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   )
   const dirty = content !== null && (board?.savedId == null || signature(content) !== savedSignature)
 
+  /**
+   * `trimId`: the board being saved. If its logo glyphs don't fit in the storage it is saved without them («ok-sin-glifos»):
+   * the board never fails for them (plan_W6.md, section 13). The other operations leave none to trim.
+   */
   const commit = useCallback(
-    (next: SavedBoard[]) => {
-      const res = writeBoards(storage, next)
-      if (res === 'ok') setSaved(next)
-      return res
+    (next: SavedBoard[], trimId = '') => {
+      const out = guardarTablero(storage, next, trimId)
+      if (out.result === 'ok' || out.result === 'ok-sin-glifos') setSaved(out.list)
+      return out.result
     },
     [storage],
   )
@@ -243,8 +247,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const saveBoard = useCallback(() => {
     if (!board || !content) return 'unavailable'
     const id = board.savedId ?? newId()
-    const res = commit(upsert(saved, makeRecord(content, id, Date.now())))
-    if (res === 'ok') {
+    const res = commit(upsert(saved, makeRecord(content, id, Date.now())), id)
+    if (res === 'ok' || res === 'ok-sin-glifos') {
       setBoard((b) => (b ? { ...b, savedId: id } : b))
       setSavedSignature(signature(content))
     }
@@ -409,16 +413,24 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     [aiState, aiQuota, proposeAi, applyAi, discardAi, suggestedTags, addSuggestedTag],
   )
 
+  // the pairs the logo's texts are drawn with follow the board's fonts: glyphs drawn for other pairs are «desactualizados»
+  const logoPares = useMemo(() => paresDeTablero(board?.fonts ?? null, board?.ai ?? null), [board?.fonts, board?.ai])
+  useEffect(() => logoStore.fijarPares(logoPares), [logoStore, logoPares])
+
   const logo = useMemo<StudioApi['logo']>(
     () => ({
       available: AI_CONFIGURED,
       snapshot: logoSnapshot,
+      pares: logoPares,
       pedir: logoStore.pedir,
       elegir: logoStore.elegir,
       vista: logoStore.vista,
       descarga: logoStore.descarga,
+      armar: (getToken) => (logoPares ? logoStore.armar(getToken, logoPares) : Promise.resolve()),
+      armado: logoStore.armado,
+      descargas: logoStore.descargas,
     }),
-    [logoSnapshot, logoStore],
+    [logoSnapshot, logoStore, logoPares],
   )
 
   const searching = results?.some((r) => r.status === 'loading') ?? false

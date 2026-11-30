@@ -48,6 +48,7 @@ export function AiDemo() {
   const [paletaDemo, setPaletaDemo] = useState('')
   const coloresLogo = PALETAS_DEMO.find((p) => p.id === paletaDemo)?.colors.slice() ?? data.palette?.colors ?? null
   const vistaLogo = coloresLogo ? logo.vista(coloresLogo) : null
+  const armadoLogo = coloresLogo ? logo.armado(coloresLogo) : null
 
   const [concept, setConcept] = useState('')
   const [idea, setIdea] = useState('')
@@ -230,11 +231,50 @@ export function AiDemo() {
         </p>
       )}
 
+      <h2>5b · Logo completo (paso 12c, sin diseño)</h2>
+      <p>
+        Textos del logo: <strong>{logo.glifos}</strong> · pedido: <strong>{logo.nombre.status}</strong>
+        {logo.nombre.status === 'error' && <> · código: {logo.nombre.code}</>}
+        {logo.nombre.status === 'sin-intentos' && <> · motivo: {logo.nombre.reason} · vuelve: {logo.nombre.resetAt ?? '—'}</>}
+        {' '}· puede armar: {String(logo.puedeArmar)}
+        {logo.motivoArmar && <> ({logo.motivoArmar})</>} · cupo de /logo-nombre:{' '}
+        {logo.cupoNombre ? `${logo.cupoNombre.remaining} · vuelve ${logo.cupoNombre.resetAt ?? '—'}` : 'se sabe con la primera respuesta'}
+      </p>
+      <p>
+        Tipografías: titular del par {studio.board?.fonts?.display ?? studio.board?.ai?.pair_id ?? '—'}, texto del par{' '}
+        {studio.board?.fonts?.text ?? studio.board?.ai?.pair_id ?? '—'} (si el tablero las cambia, los textos pasan a «desactualizados»).
+      </p>
+      <button type="button" onClick={() => void logo.armar()} disabled={!logo.available || !logo.puedeArmar || logo.glifos === 'vigentes'}>
+        Armar logo completo
+      </button>
+      {armadoLogo && coloresLogo && (
+        <>
+          <p>
+            Las 8 variantes (color {armadoLogo.color} sobre {armadoLogo.fondo}; cambiar la paleta no pide nada){' '}
+            <button type="button" onClick={() => logo.descargarTodo(coloresLogo)}>
+              Descargar las 8 SVG
+            </button>
+          </p>
+          <ul style={{ display: 'flex', flexWrap: 'wrap', gap: 12, listStyle: 'none', padding: 0 }}>
+            {Object.entries(armadoLogo.variantes).map(([variante, v]) => (
+              <li key={variante} style={{ background: armadoLogo.fondo, padding: 8 }}>
+                <img alt={variante} style={{ maxWidth: 220, maxHeight: 120 }} src={svgSrc(v.svg)} />
+                <br />
+                {variante}{' '}
+                <button type="button" onClick={() => logo.descargarVariante(coloresLogo, variante as keyof typeof armadoLogo.variantes)}>
+                  SVG
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
       <h2>6 · Guardados</h2>
       <ul>
         {saved.map((r) => (
           <li key={r.id}>
-            «{r.title}» · origen {r.paletteOrigin} · {r.ai ? `con IA (${r.ai.palette_id})` : 'sin IA'} · {r.logo?.elegida ? 'con logo elegido' : r.logo ? 'logo sin elegir' : 'sin logo'}{' '}
+            «{r.title}» · origen {r.paletteOrigin} · {r.ai ? `con IA (${r.ai.palette_id})` : 'sin IA'} · {r.logo?.elegida ? 'con logo elegido' : r.logo ? 'logo sin elegir' : 'sin logo'}{r.logo?.glifos ? ' y textos del logo' : ''}{' '}
             <button type="button" onClick={() => studio.openSaved(r.id)}>
               Reabrir
             </button>

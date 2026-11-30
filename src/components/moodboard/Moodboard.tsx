@@ -134,6 +134,8 @@ export function Moodboard() {
           <p role="status" className="label-sm text-dim">
             {!canSave
               ? 'Este navegador no deja guardar (puede ser una ventana privada)'
+              : saveResult === 'ok-sin-glifos'
+                ? 'Guardado, pero sin los textos del logo completo: no había lugar en el navegador. Hay que armarlo de nuevo cuando lo necesites.'
               : saveResult === 'ok' && !dirty
                 ? 'Guardado en este navegador'
                 : board.savedId
