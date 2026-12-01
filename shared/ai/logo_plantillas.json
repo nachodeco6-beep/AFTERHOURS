@@ -45,14 +45,15 @@
   "fuentes": {
     "v5n": "V5-N (Nacho, 25/11)",
     "claude": "PROVISIONAL (Claude, 30/11), corregible",
-    "santino": "PROVISIONAL (Santino, 30/11; preguntado a Nacho)"
+    "santino": "PROVISIONAL (Santino, 30/11; preguntado a Nacho)",
+    "nacho": "Decidido (Nacho, 30/11)"
   },
   "reglas": {
     "comun": [
       { "texto": "Unidad = alto de la caja del símbolo ({unidad_px} px).", "fuente": "claude" },
       { "texto": "Aire de {aire} alrededor de toda la tinta.", "fuente": "claude" },
       { "texto": "Color: el más oscuro de la paleta sobre el más claro.", "fuente": "claude" },
-      { "texto": "Las separaciones se miden de tinta a tinta (con acentos, virgulillas y descendentes), no a la línea de base ni a la mayúscula.", "fuente": "claude" }
+      { "texto": "Las separaciones se miden de tinta a tinta (con acentos, virgulillas y descendentes), no a la línea de base ni a la mayúscula.", "fuente": "nacho", "cita": "Separaciones de tinta a tinta: confirmado, que el bloque quede más alto con descendentes está bien" }
     ],
     "nombre": [
       { "texto": "Nombre con la titular del par y su tratamiento; espaciado ajustado {espaciado_em.ajustado} em, normal {espaciado_em.normal}, amplio +{espaciado_em.amplio} em.", "fuente": "v5n", "cita": "Ajustado −0,02, normal 0 y amplio +0,12 em" },
@@ -71,16 +72,16 @@
     ],
     "horizontal-tagline": [
       { "texto": "Tagline: {horizontal.tagline_proporcion} del alto de mayúscula del nombre, {horizontal.tagline_separacion} debajo, alineado a la izquierda.", "fuente": "v5n", "cita": "tagline al 35 % del nombre, 0,1 debajo, alineado a la izquierda" },
-      { "texto": "La proporción {horizontal.tagline_proporcion} es del alto de mayúscula del nombre sin achicar; los {horizontal.tagline_separacion} van de tinta a tinta: del borde de abajo de la tinta del nombre (con descendentes) al borde de arriba de la tinta del tagline.", "fuente": "claude" }
+      { "texto": "La proporción {horizontal.tagline_proporcion} es del alto de mayúscula del nombre sin achicar; los {horizontal.tagline_separacion} van de tinta a tinta: del borde de abajo de la tinta del nombre (con descendentes) al borde de arriba de la tinta del tagline.", "fuente": "nacho", "cita": "Separaciones de tinta a tinta: confirmado, que el bloque quede más alto con descendentes está bien" }
     ],
     "vertical": [
       { "texto": "Nombre centrado debajo, alto de mayúscula {vertical.alto_mayuscula}, a {vertical.separacion} del símbolo.", "fuente": "v5n", "cita": "nombre centrado debajo, alto de mayúscula 0,3, a 0,3" },
       { "texto": "Símbolo alto: el símbolo baja a {vertical.alto_simbolo_alto}; la separación y el nombre no cambian.", "fuente": "v5n", "cita": "con símbolo alto baja a 0,8 el alto del símbolo, y la separación y el nombre siguen con la unidad original" },
-      { "texto": "Los {vertical.separacion} van de tinta a tinta: del borde de abajo del símbolo al borde de arriba de la tinta de la primera línea del nombre (con virgulillas y acentos).", "fuente": "claude" }
+      { "texto": "Los {vertical.separacion} van de tinta a tinta: del borde de abajo del símbolo al borde de arriba de la tinta de la primera línea del nombre (con virgulillas y acentos).", "fuente": "nacho", "cita": "Separaciones de tinta a tinta: confirmado, que el bloque quede más alto con descendentes está bien" }
     ],
     "vertical-tagline": [
       { "texto": "Tagline: {vertical.tagline_proporcion} del alto de mayúscula del nombre, {vertical.tagline_separacion} debajo, centrado.", "fuente": "v5n", "cita": "tagline 0,12 debajo, centrado" },
-      { "texto": "La proporción {vertical.tagline_proporcion} es del alto de mayúscula del nombre sin achicar; los {vertical.tagline_separacion} van de tinta a tinta: del borde de abajo de la tinta del nombre (con descendentes) al borde de arriba de la tinta del tagline.", "fuente": "claude" }
+      { "texto": "La proporción {vertical.tagline_proporcion} es del alto de mayúscula del nombre sin achicar; los {vertical.tagline_separacion} van de tinta a tinta: del borde de abajo de la tinta del nombre (con descendentes) al borde de arriba de la tinta del tagline.", "fuente": "nacho", "cita": "Separaciones de tinta a tinta: confirmado, que el bloque quede más alto con descendentes está bien" }
     ],
     "sello": [
       { "texto": "Diámetro {sello.diametro}, símbolo en un círculo interno de {sello.circulo_interno}, texto en anillo con alto de mayúscula {sello.alto_mayuscula}.", "fuente": "v5n", "cita": "diámetro 2,4, símbolo en un círculo interno de 1,2, texto en anillo con alto de mayúscula 0,18" },
