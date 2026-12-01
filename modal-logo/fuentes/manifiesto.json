@@ -5,7 +5,25 @@
  "regla_opsz": "72 recortado al rango del archivo (afterhours_logo/fuentes.py)",
  "regla_opsz_texto": "en el texto el opsz no se fuerza: queda el default del archivo (PROVISIONAL, Claude, 30/11)",
  "regla_titulo": {
-  "minusculas_en_medio": []
+  "minusculas_en_medio": [
+   "y",
+   "e",
+   "o",
+   "u",
+   "de",
+   "del",
+   "la",
+   "las",
+   "el",
+   "los",
+   "en",
+   "a",
+   "al",
+   "con",
+   "por",
+   "para",
+   "sin"
+  ]
  },
  "cortes": {
   "Abril Fatface|normal|400": {

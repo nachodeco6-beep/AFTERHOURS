@@ -229,7 +229,9 @@ class ManifiestoTexto(unittest.TestCase):
 
     def test_the_headline_part_of_the_manifest_is_not_touched_and_the_rules_are_there(self):
         self.assertEqual((len(self.m["pares"]), len(self.m["cortes"])), (62, 61))
-        self.assertEqual(self.m["regla_titulo"], {"minusculas_en_medio": []})
+        # La lista de Nacho (30/11) la escribe armar_manifiesto.py y la lleva manifiesto.json: las dos tienen que coincidir.
+        self.assertEqual(self.m["regla_titulo"], {"minusculas_en_medio": self.armar.MINUSCULAS_EN_MEDIO})
+        self.assertEqual(len(self.armar.MINUSCULAS_EN_MEDIO), 17)
         self.assertIn("no se fuerza", self.m["regla_opsz_texto"])
 
     def test_fontstretch_becomes_the_wdth_axis_only_for_text(self):

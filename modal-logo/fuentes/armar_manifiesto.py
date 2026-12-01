@@ -33,6 +33,8 @@ DIRECTORIOS = {"ofl": ("OFL-1.1", "OFL.txt"), "apache": ("Apache-2.0", "LICENSE.
 PARES = 62
 CORTES = 61
 CORTES_TEXTO = 39   # medido offline sobre typePairs.ts (plan_W6.md, seccion 13)
+# Caja "Titulo": palabras que quedan en minusculas si no son la primera (Nacho, 30/11; plan_W6.md, seccion 8).
+MINUSCULAS_EN_MEDIO = ["y", "e", "o", "u", "de", "del", "la", "las", "el", "los", "en", "a", "al", "con", "por", "para", "sin"]
 TIMEOUT_S = 60
 INTENTOS = 3   # solo ante errores de red (como fuentes/bajar.py)
 VARIACION = re.compile(r"""\s*'([A-Za-z0-9 ]{4})'\s+(-?[0-9]+(?:\.[0-9]+)?)\s*""")
@@ -192,7 +194,7 @@ def armar():
     manifiesto = {"fuente": FUENTE, "base_url": BASE_URL, "commit": COMMIT,
                   "regla_opsz": "72 recortado al rango del archivo (afterhours_logo/fuentes.py)",
                   "regla_opsz_texto": "en el texto el opsz no se fuerza: queda el default del archivo (PROVISIONAL, Claude, 30/11)",
-                  "regla_titulo": {"minusculas_en_medio": []},
+                  "regla_titulo": {"minusculas_en_medio": list(MINUSCULAS_EN_MEDIO)},
                   "cortes": dict(sorted(cortes.items())), "pares": dict(sorted(por_par.items(), key=lambda kv: int(kv[0]))),
                   "cortes_texto": dict(sorted(cortes_texto.items())),
                   "textos": dict(sorted(por_par_texto.items(), key=lambda kv: int(kv[0])))}

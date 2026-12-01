@@ -138,10 +138,40 @@ class ReglaDeTitulo(unittest.TestCase):
         self.assertEqual(status, 200, p)
         return p["texto"]
 
-    def test_the_manifest_ships_the_rule_empty_which_is_what_happens_today(self):
-        self.assertEqual(MANIFIESTO["regla_titulo"], {"minusculas_en_medio": []})
+    def test_the_manifest_ships_the_words_nacho_decided_on_30_11(self):
+        # Decision 5 de Nacho (30/11): la lista exacta, escrita aca a mano (no leida del manifiesto).
+        self.assertEqual(MANIFIESTO["regla_titulo"], {"minusculas_en_medio": [
+            "y", "e", "o", "u", "de", "del", "la", "las", "el", "los", "en", "a", "al", "con", "por", "para", "sin"]})
+
+    def test_without_a_list_the_rule_does_nothing_which_is_the_function_default(self):
         self.assertEqual(self.titulo("quique y gaspar", []), "Quique Y Gaspar")
         self.assertEqual(N.titulo("quique y gaspar"), "Quique Y Gaspar")
+
+    def test_the_cases_of_nacho_with_the_manifest_as_it_ships(self):
+        def con_el_manifiesto(texto):
+            status, p = pedir(MANIFIESTO, par=2, texto=texto, tratamiento="titulo-normal")
+            self.assertEqual(status, 200, p)
+            return p["texto"]
+        self.assertEqual(con_el_manifiesto("Quique y Gaspar"), "Quique y Gaspar")
+        self.assertEqual(con_el_manifiesto("quique Y gaspar"), "Quique y Gaspar")
+        self.assertEqual(con_el_manifiesto("Almacén de Ramos Generales La Esquina"), "Almacén de Ramos Generales la Esquina")
+        self.assertEqual(con_el_manifiesto("El Faro"), "El Faro")          # la primera sigue en mayuscula
+        self.assertEqual(con_el_manifiesto("el faro"), "El Faro")
+        self.assertEqual(con_el_manifiesto("Pan Con Manteca"), "Pan con Manteca")
+
+    def test_each_word_of_nachos_list_is_lowercase_in_the_middle_and_capital_as_the_first(self):
+        palabras = ["y", "e", "o", "u", "de", "del", "la", "las", "el", "los", "en", "a", "al", "con", "por", "para", "sin"]
+        for w in palabras:
+            with self.subTest(palabra=w):
+                self.assertEqual(self.titulo(f"casa {w.upper()} luna", palabras), f"Casa {w} Luna")
+                self.assertEqual(self.titulo(f"{w} luna", palabras), f"{w.title()} Luna")
+
+    def test_a_short_word_that_is_not_in_nachos_list_keeps_its_capital(self):
+        for w in ("ni", "un", "su", "mi"):
+            with self.subTest(palabra=w):
+                self.assertEqual(self.titulo(f"casa {w} luna", ["y", "e", "o", "u", "de", "del", "la", "las", "el", "los",
+                                                                "en", "a", "al", "con", "por", "para", "sin"]),
+                                 f"Casa {w.title()} Luna")
 
     def test_a_word_of_the_list_stays_in_lowercase_in_the_middle(self):
         self.assertEqual(self.titulo("quique y gaspar", ["y"]), "Quique y Gaspar")
