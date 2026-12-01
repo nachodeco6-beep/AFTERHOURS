@@ -19,7 +19,7 @@ export const VARIANTES = [
   'horizontal', 'horizontal-tagline', 'vertical', 'vertical-tagline', 'sello', 'isotipo', 'isotipo-16', 'isotipo-32',
 ] as const
 export type Variante = (typeof VARIANTES)[number]
-export type Rol = 'nombre' | 'tagline' | 'sello'
+export type Rol = 'nombre' | 'tagline' | 'sello_nombre' | 'sello'
 
 export interface Glifo {
   texto: string
@@ -47,7 +47,11 @@ export interface EntradaArmado {
   simbolo: SimboloEntrada
   nombre: Glifos
   tagline: Glifos
-  sello: Glifos
+  /**
+   * El sello (decisiones 3 y 4 de Nacho, 30/11): el nombre va en el arco de arriba y el texto del sello en el de abajo, los dos con
+   * la titular, SIEMPRE en mayúsculas con espaciado amplio (`textos.sello` y `textos.sello_nombre` de logo_plantillas.json).
+   */
+  sello: { nombre: Glifos; texto: Glifos }
   /** Colores de la paleta (#rrggbb) */
   colores: string[]
   /** El nombre de la marca, para el <title> */
@@ -62,7 +66,7 @@ export interface Medidas {
   alto_simbolo?: number
   nombre?: { f: number; lineas: number }
   tagline?: { f: number }
-  sello?: { f: number }
+  sello?: { nombre: { f: number }; texto: { f: number } }
 }
 
 export interface VarianteArmada {
@@ -388,6 +392,12 @@ function chequearGlifos(g: Glifos, rol: Rol): number {
   if (rol === 'nombre' && !(TRATAMIENTOS as readonly (string | null)[]).includes(g.tratamiento)) {
     throw new Error(`nombre: tratamiento desconocido ${g.tratamiento}`)
   }
+  if (rol === 'sello' || rol === 'sello_nombre') {
+    // Decisión 4 de Nacho: el sello siempre en el mismo tratamiento (textos.sello del JSON), sea cual sea el del nombre.
+    // No se confía en el llamador: un texto en otra caja o con otro espaciado no se arma.
+    const esperado = `${P.textos[rol].caja}-${P.textos[rol].espaciado}`
+    if (g.tratamiento !== esperado) throw new Error(`${rol}: el sello va en ${esperado} y llegó ${g.tratamiento}`)
+  }
   return alto
 }
 
@@ -490,6 +500,15 @@ function horizontal(e: EntradaArmado, s: Simbolo, conTagline: boolean): Plano {
     const t = tagline(e.tagline, h.tagline_proporcion * cap, anchoMax, x, tintaAbajo, h.tagline_separacion * U, 'izquierda')
     plano.tagline = t.piezas
     plano.medidas.tagline = { f: t.f }
+    if (!ancho_) {
+      // Decisión 2 de Nacho (30/11): el bloque nombre + tagline, medido por la tinta de los dos juntos, centrado en vertical
+      // contra el símbolo. Con símbolo ancho choca con V5-N ("alineado a la base"): no se elige, queda como estaba (plan_W6.md §14).
+      const bloque = union([...plano.nombre, ...plano.tagline].map((p) => cajaD(transformarD(p.d, p.m))))
+      const dy = (sim.caja[1] + sim.caja[3]) / 2 - (bloque[1] + bloque[3]) / 2
+      const bajar = (p: Pieza): Pieza => ({ ...p, m: [p.m[0], p.m[1], p.m[2], p.m[3], p.m[4], p.m[5] + dy] })
+      plano.nombre = plano.nombre.map(bajar)
+      plano.tagline = plano.tagline.map(bajar)
+    }
   }
   return plano
 }
@@ -521,40 +540,76 @@ function vertical(e: EntradaArmado, s: Simbolo, conTagline: boolean): Plano {
   return plano
 }
 
+const KAPPA = 0.5522847498307936
+const IDENTIDAD: Matriz = [1, 0, 0, 1, 0, 0]
+
+/** Un círculo centrado en el origen con 4 curvas cúbicas. Horario en pantalla (y hacia abajo) o antihorario: el hueco de un anillo. */
+function circuloD(r: number, horario: boolean): string {
+  const k = KAPPA * r
+  if (horario) return `M${r} 0 C${r} ${k} ${k} ${r} 0 ${r} C${-k} ${r} ${-r} ${k} ${-r} 0 C${-r} ${-k} ${-k} ${-r} 0 ${-r} C${k} ${-r} ${r} ${-k} ${r} 0 Z`
+  return `M${r} 0 C${r} ${-k} ${k} ${-r} 0 ${-r} C${-k} ${-r} ${-r} ${-k} ${-r} 0 C${-r} ${k} ${-k} ${r} 0 ${r} C${k} ${r} ${r} ${k} ${r} 0 Z`
+}
+
+/**
+ * Un texto sobre el arco de arriba (horario, con las tapas hacia afuera) o el de abajo (antihorario, derecho, con las tapas hacia el
+ * centro), centrado en su arco y con la mayúscula centrada en la banda (`rc` = su centro). Si no entra en `arcoMax`, se achica y el
+ * radio se recalcula para que la mayúscula achicada siga centrada: arriba r = rc - h f / 2, abajo r = rc + h f / 2, y como el arco
+ * (largo f / r) y el radio dependen uno del otro se resuelve en forma cerrada. Cada glifo se rota sobre sus puntos de control
+ * (afín exacto; H y V pasan a L); se centra por la tinta del texto, no por el avance (que suma el espaciado de la última letra).
+ */
+function enArco(g: Glifos, lado: 'arriba' | 'abajo', h0: number, rc: number, arcoMax: number): { piezas: Pieza[]; f: number } {
+  const esc0 = h0 / g.metricas.alto_mayuscula!
+  const tinta = linea(g.glifos).caja
+  const largo0 = ancho(tinta) * esc0
+  const signo = lado === 'arriba' ? -1 : 1
+  const den = largo0 - signo * ((arcoMax * h0) / 2)
+  const f = den > 0 ? Math.min(1, (arcoMax * rc) / den) : 1
+  const r = rc + (signo * h0 * f) / 2
+  const esc = esc0 * f
+  const centroTinta = ((tinta[0] + tinta[2]) / 2) * esc
+  const piezas = g.glifos.filter((x) => x.d !== null).map((x): Pieza => {
+    const centro = (x.x + x.avance / 2) * esc // el centro del glifo, en px sobre la línea
+    const s = centro - centroTinta // a la derecha del centro del texto
+    if (lado === 'arriba') {
+      const t = s / r
+      const [cos, sin] = [Math.cos(t), Math.sin(t)]
+      // Un punto (X, Y) de la línea (Y hacia abajo, base en 0) va a C + (r - Y) n + (X - centro) t, con n = (sin, -cos) hacia
+      // afuera y t = (cos, sin) en sentido horario: rotación más traslación, exacta sobre los puntos de control.
+      return { d: x.d!, glifo: x.texto, m: [esc * cos, esc * sin, -esc * sin, esc * cos, -centro * cos + r * sin, -centro * sin - r * cos] }
+    }
+    // Abajo: se avanza en sentido antihorario desde las 6 (t = pi - s / r), la tapa mira al centro (arriba del glifo = -n) y la
+    // base queda en el radio de afuera: un punto (X, Y) va a C + (r + Y) n + (X - centro) t', con t' = -(cos, sin).
+    const t = Math.PI - s / r
+    const [cos, sin] = [Math.cos(t), Math.sin(t)]
+    return { d: x.d!, glifo: x.texto, m: [-esc * cos, -esc * sin, esc * sin, -esc * cos, centro * cos + r * sin, centro * sin - r * cos] }
+  })
+  return { piezas, f }
+}
+
 function sello(e: EntradaArmado, s: Simbolo): Plano {
   const U = P.unidad_px
   const c = P.sello
-  const R = (c.diametro / 2) * U
+  const R = (c.diametro / 2) * U // el borde de afuera de la banda
+  const ri = (c.circulo_interno / 2) * U // el borde de adentro
+  const g = c.circulos_grosor * U
+  const rc = (R + ri) / 2 // el centro de la banda
+  const h0 = c.alto_mayuscula * U
+  // El símbolo entra en el círculo interno con aire: su diagonal es el diámetro de lo que queda libre, sin la mitad del grosor del círculo.
   const w = s.caja[2] - s.caja[0]
   const hS = s.caja[3] - s.caja[1]
-  const k = (c.circulo_interno * U) / Math.hypot(w, hS)
+  const k = (2 * (ri - g / 2 - c.aire_simbolo * U)) / Math.hypot(w, hS)
   const mS: Matriz = [k, 0, 0, k, -((s.caja[0] + s.caja[2]) / 2) * k, -((s.caja[1] + s.caja[3]) / 2) * k]
-  const h0 = c.alto_mayuscula * U
-  let esc = h0 / e.sello.metricas.alto_mayuscula!
-  let largo = e.sello.metricas.avance * esc
-  const arcoMax = (c.arco_max_grados * Math.PI) / 180
-  // Con f = 1 la línea de base va en radio_base. Si el texto no entra en el arco, se achica y la mayúscula achicada sigue
-  // centrada en la banda: r = centro - h f / 2, con centro = radio_base + alto_mayuscula / 2. Como f y r dependen uno del otro
-  // (el arco es largo f / r), se resuelve en forma cerrada: f = arco centro / (largo + arco h / 2).
-  const centro = c.radio_base * U + h0 / 2
-  let r = c.radio_base * U
-  let f = 1
-  if (largo / r > arcoMax) {
-    f = (arcoMax * centro) / (largo + (arcoMax * h0) / 2)
-    r = centro - (h0 * f) / 2
-  }
-  esc *= f
-  largo *= f
-  const piezas: Pieza[] = e.sello.glifos.filter((g) => g.d !== null).map((g) => {
-    const centro = (g.x + g.avance / 2) * esc
-    const t = (centro - largo / 2) / r
-    const [cos, sin] = [Math.cos(t), Math.sin(t)]
-    // Un punto (X, Y) de la línea (Y hacia abajo, base en 0) va a C + (r - Y) n + (X - centro) t, con n = (sin, -cos)
-    // hacia afuera y t = (cos, sin) en sentido horario: rotación más traslación, exacta sobre los puntos de control.
-    return { d: g.d!, glifo: g.texto, m: [esc * cos, esc * sin, -esc * sin, esc * cos, -centro * cos + r * sin, -centro * sin - r * cos] }
-  })
-  return { simbolo: s.ds.map((d) => ({ d, m: mS })), nombre: [], tagline: [], sello: piezas, extra: [[-R, -R, R, R]],
-    medidas: { alto_simbolo: (hS * k) / U, sello: { f } } }
+  // Decisión 3 de Nacho: dos círculos finos en los bordes de la banda. Anillos rellenos (borde de afuera horario y de adentro
+  // antihorario, nonzero): svgEditable solo acepta paths con relleno.
+  const anillo = (r: number): Pieza => ({ d: `${circuloD(r + g / 2, true)} ${circuloD(r - g / 2, false)}`, m: IDENTIDAD })
+  const arcoMax = (c.arco_texto_max_grados * Math.PI) / 180
+  const arriba = enArco(e.sello.nombre, 'arriba', h0, rc, arcoMax)
+  const abajo = enArco(e.sello.texto, 'abajo', h0, rc, arcoMax)
+  // El "·" de cada lado: un círculo relleno en el centro de la banda, a las 3 y a las 9 (no es un glifo de la fuente)
+  const separador = (x: number): Pieza => ({ d: circuloD((c.separador_diametro * h0) / 2, true), m: [1, 0, 0, 1, x, 0] })
+  const piezas = [anillo(R), anillo(ri), ...arriba.piezas, ...abajo.piezas, separador(rc), separador(-rc)]
+  return { simbolo: s.ds.map((d) => ({ d, m: mS })), nombre: [], tagline: [], sello: piezas, extra: [],
+    medidas: { alto_simbolo: (hS * k) / U, sello: { nombre: { f: arriba.f }, texto: { f: abajo.f } } } }
 }
 
 function isotipo(s: Simbolo): Plano {
@@ -593,7 +648,7 @@ function escribir(variante: Variante, plano: Plano, s: Simbolo, e: EntradaArmado
     if (!piezas.length) return
     lineas.push(abre)
     piezas.forEach((p, k) => {
-      const g = glifo ? ` data-ah-glifo="${atributo(p.glifo!)}"` : ''
+      const g = glifo && p.glifo !== undefined ? ` data-ah-glifo="${atributo(p.glifo)}"` : ''
       lineas.push(`    <path id="${id(gid, k)}"${g} d="${final(p)}" fill="${color}" fill-rule="nonzero"/>`)
     })
     lineas.push('  </g>')
@@ -631,12 +686,12 @@ export function chequearChica(c: { lados: readonly number[]; aire: number }): vo
 }
 
 /**
- * Los círculos del sello son una sola clave del JSON (`circulos_sello`, PROVISIONAL: lo decide Nacho). Hoy el sello va sin
- * círculos dibujados ("ninguno"); otro valor no se sabe armar y es un error, no se dibuja a medias (plan_W6.md, sección 13).
+ * Los círculos del sello son una sola clave del JSON (`circulos_sello`). Nacho decidió el 30/11 los "dos-finos" (los bordes de la
+ * banda); otro valor no se sabe armar y es un error, no se dibuja a medias (plan_W6.md, secciones 8 y 13).
  */
 export function chequearCirculosSello(circulos: unknown): void {
-  if (circulos !== 'ninguno') {
-    throw new Error(`circulos_sello = ${JSON.stringify(circulos)}: los círculos del sello no están implementados (solo "ninguno")`)
+  if (circulos !== 'dos-finos') {
+    throw new Error(`circulos_sello = ${JSON.stringify(circulos)}: los círculos del sello no están implementados (solo "dos-finos")`)
   }
 }
 
@@ -649,7 +704,8 @@ export function armarLogo(e: EntradaArmado): LogoArmado {
   if (!(CASOS as readonly string[]).includes(s.caso)) throw new Error(`caso desconocido: ${s.caso}`)
   chequearGlifos(e.nombre, 'nombre')
   chequearGlifos(e.tagline, 'tagline')
-  chequearGlifos(e.sello, 'sello')
+  chequearGlifos(e.sello.nombre, 'sello_nombre')
+  chequearGlifos(e.sello.texto, 'sello')
   chequearChica(P.chica)
   chequearCirculosSello((P as { circulos_sello?: unknown }).circulos_sello)
   const chicas: Record<string, VarianteArmada> = {}

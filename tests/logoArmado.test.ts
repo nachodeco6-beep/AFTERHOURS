@@ -23,7 +23,8 @@ interface Fixture {
   simbolos: { id: string; caso: 'cuadrado' | 'ancho' | 'alto'; svg: string; chica: { '16': { svg: string }; '32': { svg: string } } }[]
   nombres: Record<'corto' | 'medio' | 'largo' | 'musgo' | 'descendentes', Glifos>
   tagline: Glifos
-  sello: Glifos
+  /** Decisión 3 y 4 de Nacho: el nombre y el texto del sello, los dos en mayúsculas con espaciado amplio */
+  sello: { nombre: Glifos; texto: Glifos }
 }
 const FX: Fixture = JSON.parse(readFileSync(new URL('./fixtures/logo_armado_entrada.json', import.meta.url), 'utf8'))
 const simbolo = (caso: string) => FX.simbolos.find((s) => s.caso === caso)!
@@ -180,11 +181,20 @@ test('logo_plantillas.json: medidas de V5-N y provisionales del paso 11', () => 
   assert.deepEqual(p.horizontal, { alto_simbolo: 1, alto_mayuscula: 0.4, separacion: 0.25, separacion_ancho: 0.2, tagline_proporcion: 0.35, tagline_separacion: 0.1 })
   assert.deepEqual(p.vertical, { alto_simbolo: 1, alto_simbolo_alto: 0.8, alto_mayuscula: 0.3, separacion: 0.3, tagline_proporcion: 0.35, tagline_separacion: 0.12 })
   assert.deepEqual(p.isotipo, { alto_simbolo: 1 })
-  assert.deepEqual(p.sello, { diametro: 2.4, circulo_interno: 1.2, alto_mayuscula: 0.18, radio_base: 0.81, arco_max_grados: 300 })
+  // V5-N: diámetro 2,4 y círculo interno 1,2. Nacho (30/11) pidió el texto más chico y los círculos finos: los números que
+  // siguen son PROVISIONALES (Claude), uno por clave.
+  assert.deepEqual(p.sello, { diametro: 2.4, circulo_interno: 1.2, alto_mayuscula: 0.12, circulos_grosor: 0.02, arco_texto_max_grados: 150,
+    separador_diametro: 0.3, aire_simbolo: 0.04 })
+  assert.equal((p as { circulos_sello?: string }).circulos_sello, 'dos-finos')
   assert.deepEqual(p.chica, { lados: [16, 32], aire: 0 })
   assert.equal(tipografiaDe('nombre'), 'titular')
   assert.equal(tipografiaDe('tagline'), 'texto')
   assert.equal(tipografiaDe('sello'), 'titular')
+  assert.equal(tipografiaDe('sello_nombre'), 'titular')
+  // Decisión 4 de Nacho: el sello con la titular, siempre en MAYÚSCULAS con espaciado amplio
+  for (const rol of ['sello', 'sello_nombre'] as const) {
+    assert.deepEqual(p.textos[rol], { tipografia: 'titular', caja: 'mayusculas', espaciado: 'amplio' }, rol)
+  }
   assert.equal(p.textos.tagline.caja, 'como_viene')
 })
 
@@ -194,14 +204,26 @@ test('reglasDe: cada variante con sus reglas, los números puestos y la fuente',
     assert.ok(reglas.length > 0, v)
     for (const r of reglas) {
       assert.doesNotMatch(r.texto, /[{}]/, `${v}: ${r.texto}`)
-      assert.ok(r.fuente.startsWith('V5-N') || r.fuente.startsWith('PROVISIONAL'), r.fuente)
+      assert.ok(r.fuente.startsWith('V5-N') || r.fuente.startsWith('PROVISIONAL') || r.fuente.startsWith('Decidido (Nacho'), r.fuente)
       assert.equal(r.claude, r.fuente.includes('Claude'))
     }
+  }
+  // Decisión 1 de Nacho (30/11): lo de tinta a tinta ya no es PROVISIONAL
+  for (const v of ['vertical', 'horizontal-tagline', 'vertical-tagline'] as const) {
+    const r = reglasDe(v).find((x) => x.texto.includes('tinta a tinta'))
+    assert.ok(r, `${v}: sin la regla de tinta a tinta`)
+    assert.equal(r.fuente, 'Decidido (Nacho, 30/11)', v)
+    assert.equal(r.claude, false, v)
   }
   const v = reglasDe('vertical').map((r) => r.texto)
   assert.ok(v.includes('Símbolo alto: el símbolo baja a 0.8; la separación y el nombre no cambian.'), v.join('\n'))
   assert.ok(reglasDe('horizontal-tagline').some((r) => r.texto.includes('0.35 del alto de mayúscula del nombre') && !r.claude))
-  assert.ok(reglasDe('sello').some((r) => r.texto.startsWith('Sin círculos dibujados') && r.claude))
+  // Decisión 3 de Nacho: dos círculos finos, el nombre arriba y el texto del sello abajo con un "·" de cada lado
+  const sello = reglasDe('sello')
+  assert.ok(sello.some((r) => r.texto.startsWith('Dos círculos finos') && r.fuente === 'Decidido (Nacho, 30/11)' && !r.claude), sello.map((r) => r.texto).join('\n'))
+  assert.ok(sello.some((r) => r.texto.includes('0.02') && r.claude), 'el grosor 0.02 es PROVISIONAL (Claude)')
+  assert.ok(sello.some((r) => r.texto.includes('0.12') && r.claude), 'el tamaño 0.12 es PROVISIONAL (Claude)')
+  assert.ok(sello.every((r) => !r.texto.startsWith('Sin círculos')), 'ya no hay una regla de sin círculos')
   assert.ok(reglasDe('isotipo-16').every((r) => r.claude))
   assert.ok(reglasDe('horizontal').some((r) => r.texto.startsWith('Aire de 0.25') && r.claude))
 })
@@ -295,28 +317,47 @@ for (const caso of ['cuadrado', 'ancho', 'alto'] as const) {
     assert.deepEqual([...m.grupos.keys()], ['ah-simbolo'])
   })
 
-  test(`sello con el símbolo ${caso}: diámetro 2,4, círculo interno 1,2 y anillo`, () => {
+  test(`sello con el símbolo ${caso}: dos círculos finos en los bordes de la banda, símbolo adentro, texto en la banda`, () => {
     const m = medir(armado(caso).variantes.sello.svg)
-    cerca(m.vb[0], 2.9 * U, 'ancho (2,4 + aire)')
-    cerca(m.vb[1], 2.9 * U, 'alto (2,4 + aire)')
-    const c = 1.45 * U
+    // Decisión 3 de Nacho. Los números de abajo están escritos a mano: círculos de grosor 2 px (0,02 U, PROVISIONAL) centrados en
+    // r = 120 y r = 60 (V5-N: diámetro 2,4 y círculo interno 1,2); el aire de 25 px va alrededor del borde de afuera del anillo.
+    cerca(m.vb[0], 2.92 * U, 'ancho (2,4 + el grosor + aire)')
+    cerca(m.vb[1], 2.92 * U, 'alto (2,4 + el grosor + aire)')
+    const c = 1.46 * U
     const s = caja(m.grupos.get('ah-simbolo')!)
     cerca(centroX(s), c, 'símbolo centrado (x)')
     cerca(centroY(s), c, 'símbolo centrado (y)')
-    cerca(Math.hypot(s[2] - s[0], s[3] - s[1]), 1.2 * U, 'diagonal del símbolo = círculo interno')
-    const radios = (p: PathMedido) => comandosD(p.d).flatMap(([cmd, nums]) => {
-      const r: number[] = []
-      if (cmd === 'Z') return r
-      for (let i = 0; i < nums.length; i += 2) r.push(Math.hypot(nums[i] - c, nums[i + 1] - c))
-      return r
-    })
-    for (const p of m.grupos.get('ah-sello')!) {
-      for (const r of radios(p)) assert.ok(r >= 0.6 * U - TOL && r <= 1.2 * U + TOL, `${p.id}: radio ${r}`)
+    // el símbolo entra en el círculo interno con aire: radio 60 - 1 (media línea) - 4 (aire_simbolo 0,04) = 55 -> diagonal 1,1 U
+    cerca(Math.hypot(s[2] - s[0], s[3] - s[1]), 1.1 * U, 'diagonal del símbolo')
+    const sello = m.grupos.get('ah-sello')!
+    const [exterior, interior] = sello
+    for (const [p, r, que] of [[exterior, 120, 'exterior'], [interior, 60, 'interior']] as const) {
+      assert.equal(p.glifo, undefined, `${que}: un anillo no es un glifo`)
+      const [fuera, dentro] = p.d.split(/(?=M)/).map(cajaD)
+      assert.equal(p.d.split(/(?=M)/).length, 2, `${que}: dos círculos (borde de afuera y borde de adentro)`)
+      cerca((fuera[2] - fuera[0]) / 2, r + 1, `${que}: radio de afuera`)
+      cerca((dentro[2] - dentro[0]) / 2, r - 1, `${que}: radio de adentro (grosor 2 px)`)
+      cerca(centroX(fuera), c, `${que}: centrado (x)`)
+      cerca(centroY(fuera), c, `${que}: centrado (y)`)
+      cerca(centroX(dentro), c, `${que}: el círculo de adentro, centrado (x)`)
+      assert.equal(p.attrs.get('fill-rule'), 'nonzero', que)
+      // un anillo, no un disco: con nonzero el borde de adentro tiene que girar al revés que el de afuera (áreas con signo opuesto)
+      const [a1, a2] = p.d.split(/(?=M)/).map(areaConSigno)
+      assert.ok(a1 * a2 < 0, `${que}: el hueco gira como el borde de afuera (áreas ${a1.toFixed(0)} y ${a2.toFixed(0)}): sería un disco`)
+      assert.ok(Math.abs(a1) > Math.abs(a2), `${que}: el borde de afuera encierra más que el de adentro`)
     }
-    const h = primerH(m, 'ah-sello')
-    const rh = radios(h)
-    cerca(Math.min(...rh), 0.81 * U, 'línea de base del anillo')
-    cerca(Math.max(...rh), (0.81 + 0.18) * U, 'mayúscula del anillo')
+    // lo que tiene `data-ah-glifo` es texto (nombre arriba y texto del sello abajo); los anillos y los dos puntos no
+    const glifos = sello.filter((p) => p.glifo !== undefined)
+    assert.ok(glifos.length > 10, `${glifos.length} glifos de texto`)
+    for (const p of glifos) {
+      const rr = comandosD(p.d).flatMap(([cmd, nums]) => {
+        const r: number[] = []
+        if (cmd === 'Z') return r
+        for (let i = 0; i < nums.length; i += 2) r.push(Math.hypot(nums[i] - c, nums[i + 1] - c))
+        return r
+      })
+      for (const r of rr) assert.ok(r >= 61 - TOL && r <= 119 + TOL, `${p.id}: el texto queda dentro de la banda entre los dos círculos (radio ${r})`)
+    }
     assert.equal(m.grupos.has('ah-nombre'), false)
   })
 
@@ -396,12 +437,14 @@ test('P4: chica.aire distinto de 0 es un error (no está implementado) y chica.l
   assert.deepEqual(PLANTILLAS.chica, { lados: [16, 32], aire: 0 })
 })
 
-test('P3: metricas.avance tiene que ser > 0 en nombre, tagline y sello', () => {
-  for (const rol of ['nombre', 'tagline', 'sello'] as const) {
-    const base = rol === 'nombre' ? FX.nombres.medio : rol === 'tagline' ? FX.tagline : FX.sello
+test('P3: metricas.avance tiene que ser > 0 en nombre, tagline y los dos textos del sello', () => {
+  for (const rol of ['nombre', 'tagline', 'sello_nombre', 'sello'] as const) {
+    const base = rol === 'nombre' ? FX.nombres.medio : rol === 'tagline' ? FX.tagline : rol === 'sello_nombre' ? FX.sello.nombre : FX.sello.texto
     for (const avance of [0, -5]) {
       const roto = { ...base, metricas: { ...base.metricas, avance } }
-      const e = rol === 'nombre' ? entrada('cuadrado', roto) : { ...entrada('cuadrado'), [rol]: roto }
+      const e = rol === 'nombre' ? entrada('cuadrado', roto)
+        : rol === 'tagline' ? { ...entrada('cuadrado'), tagline: roto }
+          : { ...entrada('cuadrado'), sello: rol === 'sello_nombre' ? { ...FX.sello, nombre: roto } : { ...FX.sello, texto: roto } }
       assert.throws(() => armarLogo(e), new RegExp(`${rol}: avance`), `${rol} avance ${avance}`)
     }
   }
@@ -547,72 +590,165 @@ test('tagline largo: se achica hasta el ancho máximo, en 1 línea', () => {
   cerca(tg[1] - caja(m.grupos.get('ah-nombre')!)[3], 0.1 * U, 'separación de tinta a tinta (tagline achicado)')
 })
 
-// ----- Sello con glifos sintéticos: posición exacta de cada glifo sobre el anillo. ----- //
-test('sello: cada glifo centrado en su ángulo, base en el radio 0,81 y el texto centrado arriba', () => {
-  const g = sinteticos('AAAA', 500)
-  const r = armarLogo({ ...entrada('cuadrado'), sello: g })
-  const m = medir(r.variantes.sello.svg)
-  const c = 1.45 * U
-  const esc = (0.18 * U) / 700
-  const largo = 2000 * esc
-  const rb = 0.81 * U
-  const n = m.grupos.get('ah-sello')!
-  assert.equal(n.length, 4)
-  n.forEach((p, i) => {
-    const t = ((i * 500 + 250) * esc - largo / 2) / rb
-    // el centro de la base del glifo cae en C + rb (sin t, -cos t)
-    const pts = comandosD(p.d).filter(([cmd]) => cmd !== 'Z').map(([, a]) => [a[0], a[1]])
-    const base = [pts[0], pts[1]] // M y primer L: la base del rectángulo
-    const medio = [(base[0][0] + base[1][0]) / 2, (base[0][1] + base[1][1]) / 2]
-    cerca(medio[0], c + rb * Math.sin(t), `glifo ${i} x`)
-    cerca(medio[1], c - rb * Math.cos(t), `glifo ${i} y`)
+// ----- Sello con glifos sintéticos: posición exacta de cada glifo sobre la banda (decisiones 3 y 4 de Nacho). ----- //
+const SELLO_AMPLIO = 'mayusculas-amplio'
+const selloDe = (nombre: string, texto: string, w = 500) => ({ nombre: sinteticos(nombre, w, 300, SELLO_AMPLIO), texto: sinteticos(texto, w, 300, SELLO_AMPLIO) })
+/** Los vértices de un glifo rectangular ya puesto en el sello, respecto del centro: [base izq., base der., tope der., tope izq.] */
+function vertices(p: PathMedido, c: number): number[][] {
+  return comandosD(p.d).filter(([cmd]) => cmd !== 'Z').map(([, a]) => [a[0] - c, a[1] - c])
+}
+const medio2 = (a: number[], b: number[]) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+const baseDe = (p: PathMedido, c: number) => { const v = vertices(p, c); return medio2(v[0], v[1]) }
+const topeDe = (p: PathMedido, c: number) => { const v = vertices(p, c); return medio2(v[2], v[3]) }
+const GRADOS = Math.PI / 180
+
+/** Fórmula del área con signo (shoelace) sobre todos los puntos de un subpath, de control incluidos: el signo es el sentido de giro. */
+function areaConSigno(d: string): number {
+  const pts = comandosD(d).filter(([cmd]) => cmd !== 'Z').flatMap(([, a]) => a.reduce<number[][]>((acc, _, i) => (i % 2 === 0 ? [...acc, [a[i], a[i + 1]]] : acc), []))
+  let area = 0
+  pts.forEach((q, i) => {
+    const r = pts[(i + 1) % pts.length]
+    area += q[0] * r[1] - r[0] * q[1]
   })
-  // simétrico respecto de la vertical: el primero y el último, espejados
-  const p0 = comandosD(n[0].d)[0][1]
-  const p3 = comandosD(n[3].d)[1][1]
-  cerca(p0[0] - c, -(p3[0] - c), 'simetría en x')
-  cerca(p0[1], p3[1], 'simetría en y')
+  return area / 2
+}
+
+test('sello: el texto se centra por su tinta, no por el avance (un espacio final no corre el texto)', () => {
+  const conEspacio = armarLogo({ ...entrada('cuadrado'), sello: selloDe('AAAA ', 'BBBB ') })
+  const sin = armarLogo({ ...entrada('cuadrado'), sello: selloDe('AAAA', 'BBBB') })
+  assert.ok(conEspacio.variantes.sello.medidas.sello!.nombre.f === 1 && sin.variantes.sello.medidas.sello!.nombre.f === 1)
+  assert.equal(conEspacio.variantes.sello.svg.replaceAll(/data-ah-glifo="[^"]*"/g, ''), sin.variantes.sello.svg.replaceAll(/data-ah-glifo="[^"]*"/g, ''))
 })
 
-test('sello: un texto que pasa de 300° se achica hasta entrar, medido sobre el SVG (S4) y centrado en la banda (D3)', () => {
-  const g = sinteticos('A'.repeat(24), 700) // 16.800 unidades; esc 18/700 -> 432 px de arco; 300° a 81 px = 424,1 -> no entra
-  const r = armarLogo({ ...entrada('cuadrado'), sello: g })
-  // A mano: la mayúscula achicada tiene que seguir centrada en la banda [0,6; 1,2] U (centro 0,9 U), o sea que el radio baja
-  // a medida que el texto se achica: r = 0,9 U - h f / 2; y el arco del texto (largo f / r) llena justo los 300°.
-  const arco = (300 * Math.PI) / 180
-  const h0 = 0.18 * U
-  const largo0 = 16800 * (h0 / 700)
-  const f = (arco * 0.9 * U) / (largo0 + (arco * h0) / 2)
-  const rBase = 0.9 * U - (h0 * f) / 2
-  assert.ok(f < 1 && f > 0.97, `f = ${f}`)
-  cerca(r.variantes.sello.medidas.sello!.f, f, 'factor', 1e-9)
-
+test('sello: el nombre en el arco de arriba (horario, tapas hacia afuera), centrado, con la mayúscula de 0,12 U en la banda', () => {
+  const r = armarLogo({ ...entrada('cuadrado'), sello: selloDe('AAAA', 'BB') })
   const m = medir(r.variantes.sello.svg)
-  const c = 1.45 * U
-  const glifos = m.grupos.get('ah-sello')!
-  assert.equal(glifos.length, 24)
-  const pts = (p: PathMedido) => comandosD(p.d).filter(([cmd]) => cmd !== 'Z').map(([, a]) => [a[0] - c, a[1] - c])
-  const medio = (a: number[], b: number[]) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
-  for (const p of glifos) {
-    const [p0, p1, p2, p3] = pts(p) // base izquierda, base derecha, tope derecho, tope izquierdo
-    const rb = Math.hypot(...medio(p0, p1))
-    const rt = Math.hypot(...medio(p2, p3))
-    cerca(rb, rBase, `${p.id}: radio de la base`, 0.05)
-    cerca(rt - rb, h0 * f, `${p.id}: la altura radial se achica con f (no queda en 0,18 U)`, 0.05)
-    cerca((rb + rt) / 2, 0.9 * U, `${p.id}: la mayúscula sigue centrada en la banda`, 0.05)
-  }
-  // el arco, del borde izquierdo del primer glifo al borde derecho del último, es de 300° (en grados, con 0,2° por el redondeo
-  // de las esquinas de la caja contra el arco)
-  const ang = (q: number[]) => Math.atan2(q[0], -q[1]) // 0 = arriba, sentido horario
-  const [primero, ultimo] = [pts(glifos[0])[0], pts(glifos[23])[1]]
-  const grados = ((ang(ultimo) - ang(primero)) * 180) / Math.PI
-  cerca(grados, 300, 'arco total del texto', 0.2)
-  assert.ok(grados <= 300.2, `arco ${grados}°`)
-  // y el texto sigue centrado arriba
-  cerca(ang(ultimo) + ang(primero), 0, 'texto centrado arriba', 1e-3)
+  const c = 1.46 * U
+  const glifos = m.grupos.get('ah-sello')!.filter((p) => p.glifo === 'A')
+  assert.equal(glifos.length, 4)
+  const h = 0.12 * U
+  const esc = h / 700
+  const largo = 2000 * esc
+  const rb = 0.9 * U - h / 2 // la mayúscula centrada en la banda de 0,6 a 1,2: base en 84 px, tope en 96
+  glifos.forEach((p, i) => {
+    const t = ((i * 500 + 250) * esc - largo / 2) / rb
+    const base = baseDe(p, c)
+    const tope = topeDe(p, c)
+    cerca(base[0], rb * Math.sin(t), `glifo ${i}: base x`)
+    cerca(base[1], -rb * Math.cos(t), `glifo ${i}: base y`)
+    cerca(Math.hypot(...tope) - Math.hypot(...base), h, `glifo ${i}: el tope más lejos del centro que la base (tapa hacia afuera, 0,12 U)`)
+  })
+  // simétrico respecto de la vertical, y arriba
+  cerca(vertices(glifos[0], c)[0][0], -vertices(glifos[3], c)[1][0], 'simetría en x')
+  cerca(vertices(glifos[0], c)[0][1], vertices(glifos[3], c)[1][1], 'simetría en y')
+  assert.ok(glifos.every((p) => baseDe(p, c)[1] < 0), 'el nombre está en la mitad de arriba')
+})
 
+test('sello: el texto del sello en el arco de abajo, DERECHO (de izquierda a derecha, tapas hacia el centro), centrado', () => {
+  const r = armarLogo({ ...entrada('cuadrado'), sello: selloDe('AAAA', 'BBBB') })
+  const m = medir(r.variantes.sello.svg)
+  const c = 1.46 * U
+  const glifos = m.grupos.get('ah-sello')!.filter((p) => p.glifo === 'B')
+  assert.equal(glifos.length, 4)
+  const h = 0.12 * U
+  const esc = h / 700
+  const largo = 2000 * esc
+  const rb = 0.9 * U + h / 2 // la base mira hacia afuera en el arco de abajo: 96 px, y el tope en 84
+  glifos.forEach((p, i) => {
+    const s = (i * 500 + 250) * esc - largo / 2 // a la derecha del centro del texto
+    const t = Math.PI - s / rb // las 6 menos el avance: antihorario
+    const base = baseDe(p, c)
+    const tope = topeDe(p, c)
+    cerca(base[0], rb * Math.sin(t), `glifo ${i}: base x`)
+    cerca(base[1], -rb * Math.cos(t), `glifo ${i}: base y`)
+    cerca(Math.hypot(...base) - Math.hypot(...tope), h, `glifo ${i}: el tope más cerca del centro que la base (derecho, no cabeza abajo)`)
+  })
+  // se lee de izquierda a derecha: cada glifo está a la derecha del anterior
+  const xs = glifos.map((p) => baseDe(p, c)[0])
+  assert.ok(xs.every((x, i) => i === 0 || x > xs[i - 1]), `x crece: ${xs.join(', ')}`)
+  assert.ok(xs[0] < 0 && xs[3] > 0 && glifos.every((p) => baseDe(p, c)[1] > 0), 'el texto está en la mitad de abajo, centrado')
+  // derecho: en el centro del arco, de la base al tope se va hacia arriba de la pantalla (y negativa)
+  for (const p of [glifos[1], glifos[2]]) assert.ok(topeDe(p, c)[1] - baseDe(p, c)[1] < -0.9 * h, 'la tapa apunta hacia arriba')
+})
+
+test('sello: un "·" de cada lado, a las 9 y a las 3 horas, sobre el centro de la banda y sin ser un glifo', () => {
+  const r = armarLogo({ ...entrada('cuadrado'), sello: selloDe('AAAA', 'BBBB') })
+  const m = medir(r.variantes.sello.svg)
+  const c = 1.46 * U
+  const puntos = m.grupos.get('ah-sello')!.slice(-2)
+  assert.deepEqual(puntos.map((p) => p.glifo), [undefined, undefined])
+  const derecha = puntos.find((p) => centroX(p.caja) > c)!
+  const izquierda = puntos.find((p) => centroX(p.caja) < c)!
+  assert.ok(derecha && izquierda, 'uno a cada lado')
+  cerca(centroX(derecha.caja) - c, 0.9 * U, 'el de la derecha, a 90 px del centro')
+  cerca(centroY(derecha.caja), c, 'el de la derecha, a la altura del centro (las 3)')
+  cerca(c - centroX(izquierda.caja), 0.9 * U, 'el de la izquierda, a 90 px del centro')
+  cerca(centroY(izquierda.caja), c, 'el de la izquierda, a la altura del centro (las 9)')
+  for (const p of puntos) {
+    cerca(p.caja[2] - p.caja[0], 0.3 * 0.12 * U, 'diámetro del punto = 0,3 del alto de mayúscula (0,12 U)', 0.05)
+    cerca(p.caja[3] - p.caja[1], 0.3 * 0.12 * U, 'redondo', 0.05)
+  }
+})
+
+for (const [que, mala] of [['el nombre', { nombre: 'minusculas-normal' }], ['el texto del sello', { texto: 'titulo-normal' }],
+  ['el nombre en mayúsculas pero ajustado', { nombre: 'mayusculas-ajustado' }], ['el texto sin tratamiento', { texto: null }]] as const) {
+  test(`decisión 4: el sello siempre en MAYÚSCULAS con espaciado amplio: ${que} con otro tratamiento es un error`, () => {
+    const base = selloDe('AAAA', 'BBBB')
+    const sello = {
+      nombre: 'nombre' in mala ? { ...base.nombre, tratamiento: mala.nombre } : base.nombre,
+      texto: 'texto' in mala ? { ...base.texto, tratamiento: mala.texto } : base.texto,
+    }
+    assert.throws(() => armarLogo({ ...entrada('cuadrado'), sello }), /sello.*mayusculas-amplio/)
+  })
+}
+
+test('decisión 4: el sello va en mayúsculas con espaciado amplio sea cual sea el tratamiento del nombre', () => {
+  const r = armarLogo(entrada('cuadrado', FX.nombres.musgo)) // "musgo" en minusculas-normal
+  assert.equal(FX.nombres.musgo.tratamiento, 'minusculas-normal')
+  assert.equal(FX.sello.nombre.tratamiento, 'mayusculas-amplio')
+  assert.equal(FX.sello.texto.tratamiento, 'mayusculas-amplio')
+  const m = medir(r.variantes.sello.svg)
+  assert.equal(m.grupos.get('ah-sello')!.filter((p) => p.glifo !== undefined).map((p) => p.glifo).join(''), (FX.sello.nombre.texto + FX.sello.texto.texto).replaceAll(' ', ''))
+  assert.equal(FX.sello.nombre.texto, FX.sello.nombre.texto.toUpperCase())
+  assert.equal(FX.sello.texto.texto, FX.sello.texto.texto.toUpperCase())
+})
+
+test('sello: un texto que no entra en 150° se achica hasta entrar, arriba y abajo, medido sobre el SVG y centrado en la banda', () => {
+  const largo = (n: number) => sinteticos('A'.repeat(n), 700, 300, SELLO_AMPLIO)
+  const r = armarLogo({ ...entrada('cuadrado'), sello: { nombre: largo(24), texto: largo(30) } })
+  const m = medir(r.variantes.sello.svg)
+  const c = 1.46 * U
+  const h0 = 0.12 * U
+  const arco = 150 * GRADOS
+  // A mano: la mayúscula achicada sigue centrada en la banda (centro 90 px), así que el radio de la base baja arriba y sube abajo:
+  // arriba r = 90 - h f / 2 con arco = largo f / r; abajo r = 90 + h f / 2.
+  const largo0 = (n: number) => 700 * n * (h0 / 700)
+  const fArriba = (arco * 90) / (largo0(24) + (arco * h0) / 2)
+  const fAbajo = (arco * 90) / (largo0(30) - (arco * h0) / 2)
+  assert.ok(fArriba < 1 && fAbajo < 1, `f arriba ${fArriba}, abajo ${fAbajo}`)
+  cerca(r.variantes.sello.medidas.sello!.nombre.f, fArriba, 'factor del nombre', 1e-9)
+  cerca(r.variantes.sello.medidas.sello!.texto.f, fAbajo, 'factor del texto', 1e-9)
+  const glifos = m.grupos.get('ah-sello')!.filter((p) => p.glifo === 'A')
+  assert.equal(glifos.length, 54)
+  const [arriba, abajo] = [glifos.slice(0, 24), glifos.slice(24)]
+  for (const [lista, f, que, sentido] of [[arriba, fArriba, 'arriba', 1], [abajo, fAbajo, 'abajo', -1]] as const) {
+    for (const p of lista) {
+      const rb = Math.hypot(...baseDe(p, c))
+      const rt = Math.hypot(...topeDe(p, c))
+      cerca((rb + rt) / 2, 0.9 * U, `${que}: la mayúscula sigue centrada en la banda`, 0.05)
+      cerca(sentido * (rt - rb), h0 * f, `${que}: la altura radial se achica con f`, 0.05)
+    }
+    // el arco total, MEDIDO POR LA LÍNEA DE BASE (los dos vértices de la base de cada glifo), en grados respecto de la vertical
+    // (arriba o abajo): en el arco de abajo las tapas miran al centro y a esa altura el mismo texto abarca un ángulo apenas mayor
+    const ang = (q: number[]) => Math.atan2(q[0], -sentido * q[1]) // 0 = arriba (o abajo)
+    const angulos = lista.flatMap((p) => vertices(p, c).slice(0, 2).map(ang))
+    const grados = (Math.max(...angulos) - Math.min(...angulos)) / GRADOS
+    cerca(grados, 150, `${que}: arco total del texto`, 0.3)
+    assert.ok(grados <= 150.3, `${que}: arco ${grados}°`)
+    cerca(Math.max(...angulos) + Math.min(...angulos), 0, `${que}: centrado`, 1e-3)
+  }
   const corto = armarLogo(entrada('cuadrado'))
-  assert.equal(corto.variantes.sello.medidas.sello!.f, 1)
+  assert.ok(corto.variantes.sello.medidas.sello!.nombre.f <= 1 && corto.variantes.sello.medidas.sello!.texto.f <= 1)
 })
 
 // ----- Paridad con Python (editable.py): las 8 variantes de un símbolo, la salida actual. ----- //
@@ -748,6 +884,31 @@ for (const caso of ['cuadrado', 'ancho', 'alto'] as const) {
   }
 }
 
+// ----- Decisión 2 de Nacho (30/11): horizontal con tagline, el bloque nombre + tagline centrado contra el símbolo. ----- //
+// "Midiendo la tinta de los dos juntos": de la tinta de arriba del nombre (primera línea) a la de abajo del tagline.
+for (const caso of ['cuadrado', 'alto'] as const) {
+  for (const clave of NOMBRES_S3) {
+    test(`decisión 2: horizontal-tagline con el símbolo ${caso} y el nombre ${clave}: la tinta de nombre + tagline centrada contra la del símbolo`, () => {
+      const m = medir(armarLogo(entrada(caso, FX.nombres[clave])).variantes['horizontal-tagline'].svg)
+      const bloque = tinta([...m.grupos.get('ah-nombre')!, ...m.grupos.get('ah-tagline')!])
+      const simbolo = tinta(m.grupos.get('ah-simbolo')!)
+      const dif = centroY(bloque) - centroY(simbolo)
+      cerca(dif, 0, `el centro del bloque está a ${dif.toFixed(2)} px del centro del símbolo`, MEDIO_PX)
+    })
+  }
+}
+
+test('decisión 2: la horizontal sin tagline sigue centrando la banda de mayúscula (no cambia)', () => {
+  const m = medir(armado('cuadrado').variantes.horizontal.svg)
+  const h = primerH(m, 'ah-nombre')
+  cerca(centroY(h.caja), centroY(tinta(m.grupos.get('ah-simbolo')!)), 'la H centrada contra el símbolo', MEDIO_PX)
+})
+
+test('decisión 2, caso abierto (plan_W6.md §14): con el símbolo ancho el nombre sigue sobre la base del símbolo (V5-N) hasta que Nacho elija', () => {
+  const m = medir(armado('ancho').variantes['horizontal-tagline'].svg)
+  cerca(primerH(m, 'ah-nombre').caja[3], tinta(m.grupos.get('ah-simbolo')!)[3], 'la base de la H sobre la base del símbolo', MEDIO_PX)
+})
+
 test('S3: en 2 líneas, la tinta de arriba que se mide es la de la PRIMERA línea (la segunda es más alta)', () => {
   // línea 1: 10 rectángulos de 700 de alto; línea 2: 10 de 1.000 (más altos): sus bordes de arriba son distintos
   const g = sinteticos('AAAAAAAAAA BBBBBBBBBB', 800, 300)
@@ -770,17 +931,17 @@ test('S3: en 2 líneas, la tinta de arriba que se mide es la de la PRIMERA líne
   assert.ok(f < 1)
 })
 
-test('12c: los círculos del sello son una sola clave del JSON, hoy "ninguno": cualquier otro valor es un error, no se dibuja a medias', () => {
-  assert.equal((PLANTILLAS as { circulos_sello?: string }).circulos_sello, 'ninguno')
-  assert.doesNotThrow(() => chequearCirculosSello('ninguno'))
-  for (const otro of ['doble', 'uno', '', undefined, null, 0]) {
+test('decisión 3: los círculos del sello son una sola clave del JSON, "dos-finos": cualquier otro valor es un error, no se dibuja a medias', () => {
+  assert.equal((PLANTILLAS as { circulos_sello?: string }).circulos_sello, 'dos-finos')
+  assert.doesNotThrow(() => chequearCirculosSello('dos-finos'))
+  for (const otro of ['ninguno', 'doble', 'uno', '', undefined, null, 0]) {
     assert.throws(() => chequearCirculosSello(otro), /círculos del sello.*no están implementados/, String(otro))
   }
   // armarLogo lee la clave: cambiarla en el JSON cambia lo que hace, sin tocar el código
   const plantillas = PLANTILLAS as { circulos_sello?: string }
   const original = plantillas.circulos_sello
   try {
-    plantillas.circulos_sello = 'doble'
+    plantillas.circulos_sello = 'ninguno'
     assert.throws(() => armarLogo(entrada('cuadrado')), /círculos del sello/)
   } finally {
     plantillas.circulos_sello = original

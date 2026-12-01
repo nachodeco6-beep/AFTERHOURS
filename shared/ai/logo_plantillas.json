@@ -31,21 +31,23 @@
   "sello": {
     "diametro": 2.4,
     "circulo_interno": 1.2,
-    "alto_mayuscula": 0.18,
-    "radio_base": 0.81,
-    "arco_max_grados": 300
+    "alto_mayuscula": 0.12,
+    "circulos_grosor": 0.02,
+    "arco_texto_max_grados": 150,
+    "separador_diametro": 0.3,
+    "aire_simbolo": 0.04
   },
   "chica": { "lados": [16, 32], "aire": 0 },
-  "circulos_sello": "ninguno",
+  "circulos_sello": "dos-finos",
   "textos": {
     "nombre": { "tipografia": "titular", "caja": "tratamiento", "espaciado": "tratamiento" },
     "tagline": { "tipografia": "texto", "caja": "como_viene", "espaciado": "normal" },
-    "sello": { "tipografia": "titular", "caja": "tratamiento", "espaciado": "tratamiento" }
+    "sello_nombre": { "tipografia": "titular", "caja": "mayusculas", "espaciado": "amplio" },
+    "sello": { "tipografia": "titular", "caja": "mayusculas", "espaciado": "amplio" }
   },
   "fuentes": {
     "v5n": "V5-N (Nacho, 25/11)",
     "claude": "PROVISIONAL (Claude, 30/11), corregible",
-    "santino": "PROVISIONAL (Santino, 30/11; preguntado a Nacho)",
     "nacho": "Decidido (Nacho, 30/11)"
   },
   "reglas": {
@@ -62,7 +64,7 @@
       { "texto": "Interlineado: {nombre_largo.interlineado_mayuscula} × alto de mayúscula, de línea de base a línea de base.", "fuente": "claude" }
     ],
     "tagline": [
-      { "texto": "Tagline con la tipografía de texto del par, como viene y con espaciado normal.", "fuente": "santino" },
+      { "texto": "Tagline con la tipografía de texto del par, como viene y con espaciado normal.", "fuente": "nacho", "cita": "el tagline con la tipografía de texto del par" },
       { "texto": "Tagline largo: se achica hasta entrar en el ancho máximo (no pasa a 2 líneas).", "fuente": "claude" }
     ],
     "horizontal": [
@@ -84,11 +86,16 @@
       { "texto": "La proporción {vertical.tagline_proporcion} es del alto de mayúscula del nombre sin achicar; los {vertical.tagline_separacion} van de tinta a tinta: del borde de abajo de la tinta del nombre (con descendentes) al borde de arriba de la tinta del tagline.", "fuente": "nacho", "cita": "Separaciones de tinta a tinta: confirmado, que el bloque quede más alto con descendentes está bien" }
     ],
     "sello": [
-      { "texto": "Diámetro {sello.diametro}, símbolo en un círculo interno de {sello.circulo_interno}, texto en anillo con alto de mayúscula {sello.alto_mayuscula}.", "fuente": "v5n", "cita": "diámetro 2,4, símbolo en un círculo interno de 1,2, texto en anillo con alto de mayúscula 0,18" },
-      { "texto": "El símbolo entra en el círculo interno: diagonal de su caja = {sello.circulo_interno}.", "fuente": "claude" },
-      { "texto": "Línea de base del anillo en el radio {sello.radio_base} (mayúsculas centradas en la banda), texto arriba y centrado; si no entra en {sello.arco_max_grados}°, se achica y el radio baja para que la mayúscula achicada siga centrada en la banda.", "fuente": "claude" },
-      { "texto": "Sin círculos dibujados y solo con el texto del sello.", "fuente": "claude" },
-      { "texto": "Texto del sello con la titular y el tratamiento del nombre.", "fuente": "santino" }
+      { "texto": "Diámetro {sello.diametro} y símbolo en un círculo interno de {sello.circulo_interno}.", "fuente": "v5n", "cita": "diámetro 2,4, símbolo en un círculo interno de 1,2" },
+      { "texto": "Dos círculos finos en los bordes de la banda: el de afuera, de diámetro {sello.diametro}, y el de adentro, de {sello.circulo_interno}.", "fuente": "nacho", "cita": "dos círculos finos en los bordes de la banda" },
+      { "texto": "El nombre va en el arco de arriba y el texto del sello en el de abajo, que se lee derecho, con un «·» de cada lado como separador.", "fuente": "nacho", "cita": "el nombre en el arco de arriba y el texto_sello en el de abajo, que se lea derecho" },
+      { "texto": "El texto del sello, más chico que antes.", "fuente": "nacho", "cita": "el texto del sello, más chico que antes" },
+      { "texto": "Sello con la titular, siempre en MAYÚSCULAS con espaciado amplio, sea cual sea el tratamiento del nombre.", "fuente": "nacho", "cita": "el sello con la titular, siempre en mayúsculas con espaciado amplio, sea cual sea el tratamiento del nombre" },
+      { "texto": "Grosor de los círculos: {sello.circulos_grosor}, centrados en los dos bordes de la banda.", "fuente": "claude" },
+      { "texto": "Alto de mayúscula del texto del sello: {sello.alto_mayuscula} (antes 0.18).", "fuente": "claude" },
+      { "texto": "Cada texto ocupa a lo sumo {sello.arco_texto_max_grados}° medidos por la línea de base (centrado arriba o abajo); si no entra se achica y el radio se recalcula para que la mayúscula achicada siga centrada en la banda.", "fuente": "claude" },
+      { "texto": "El «·» es un círculo relleno de {sello.separador_diametro} del alto de mayúscula, en el centro de la banda, a las 3 y a las 9.", "fuente": "claude" },
+      { "texto": "El símbolo entra en el círculo interno con {sello.aire_simbolo} de aire entre su diagonal y el círculo.", "fuente": "claude" }
     ],
     "isotipo": [
       { "texto": "Símbolo solo con {aire} de aire por lado.", "fuente": "v5n", "cita": "0,25 de aire por lado" }
