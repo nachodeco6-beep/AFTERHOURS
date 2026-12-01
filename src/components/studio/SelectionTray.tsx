@@ -102,7 +102,7 @@ export function SelectionTray({ onBuild, onShowBoard }: TrayProps) {
                   <p className="label text-bone">Tu selección</p>
                   <p className="label mt-0.5 tabular-nums text-dim">
                     <span className={ready ? 'text-acid' : 'text-bone'}>{count}</span> / {MAX_SELECTION}
-                    {!ready && <span className="ml-2 normal-case tracking-normal">· mínimo {MIN_SELECTION}</span>}
+                    {!ready && <span className="ml-2">· mínimo {MIN_SELECTION}</span>}
                   </p>
                 </div>
 
@@ -130,12 +130,12 @@ export function SelectionTray({ onBuild, onShowBoard }: TrayProps) {
                   ))}
                 </ul>
 
-                <div className="flex shrink-0 gap-2">
+                <div className="flex shrink-0 gap-2 max-[360px]:gap-1.5">
                   <button
                     type="button"
                     onClick={onComplete}
                     disabled={!canComplete}
-                    className="label inline-flex h-12 flex-1 items-center justify-center gap-2 border border-line px-3 whitespace-nowrap text-bone transition-colors hover:border-bone disabled:opacity-40 disabled:hover:border-line max-sm:text-[0.625rem] max-sm:tracking-[0.08em] md:flex-none md:px-4"
+                    className="label inline-flex h-12 flex-1 items-center justify-center gap-2 border border-line px-3 whitespace-nowrap text-bone transition-colors hover:border-bone disabled:opacity-40 disabled:hover:border-line max-[360px]:gap-1 max-[360px]:px-1.5 max-sm:text-[0.625rem] max-sm:tracking-[0.08em] md:flex-none md:px-4"
                   >
                     <Sparkles className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
                     Completar por mí
@@ -144,7 +144,7 @@ export function SelectionTray({ onBuild, onShowBoard }: TrayProps) {
                     type="button"
                     onClick={board ? onShowBoard : onBuild}
                     disabled={!ready}
-                    className="btn-fill inline-flex h-12 flex-1 items-center justify-center bg-acid px-5 text-ink [--fill-color:var(--color-bone)] disabled:bg-char-2 disabled:text-dim disabled:before:hidden md:flex-none"
+                    className="btn-fill inline-flex h-12 flex-1 items-center justify-center bg-acid px-5 text-ink [--fill-color:var(--color-bone)] disabled:bg-char-2 disabled:text-dim disabled:before:hidden max-[360px]:px-2 md:flex-none"
                   >
                     <span className="display text-[1.25rem] leading-none tracking-[0.02em] whitespace-nowrap max-sm:text-[1.05rem]">{board ? 'Ver moodboard' : 'Armar moodboard'}</span>
                   </button>

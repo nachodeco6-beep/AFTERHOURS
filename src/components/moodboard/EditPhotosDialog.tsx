@@ -37,7 +37,7 @@ function Row({ item, index, count, onMove, onRemove, onReplace }: RowProps) {
       <div className="min-w-0 flex-1">
         <p className="label-sm text-acid">
           {pad(index + 1)}
-          {index === 0 && <span className="ml-2 text-dim normal-case tracking-normal">principal</span>}
+          {index === 0 && <span className="ml-2 text-dim">principal</span>}
         </p>
         <p className="truncate text-sm text-bone">{name}</p>
         <p className="truncate text-xs text-dim">{item.tag}</p>
