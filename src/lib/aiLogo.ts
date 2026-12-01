@@ -12,7 +12,7 @@
  */
 import type { Brandbook, LogoOption, Logo, QuotaInfo } from '../../shared/types.ts'
 import { AiFailure, generateLogo, generateLogoNombre, tokenVenceEn, type AiFailureCode, type AiTransport } from './aiApi.ts'
-import { claveGlifos, leerLogo, opcionEditable, topeNodosDe, type ParesTablero, type SavedGlifos, type SavedLogo } from './logoShape.ts'
+import { claveGlifos, leerLogo, leerLogoGuardado, topeNodosDe, type ParesTablero, type SavedGlifos, type SavedLogo } from './logoShape.ts'
 import { armarLogo, contraste, masClaro, masOscuro, VARIANTES, type LogoArmado, type Variante } from './logoArmado.ts'
 import { TurnstileError } from './turnstileError.ts'
 
@@ -122,13 +122,17 @@ export interface LogoStore {
 }
 
 const HEX = /^#[0-9A-Fa-f]{6}$/
+const PATH = /<path\b[^>]*>/g
 const PAINT = /( fill| stroke)="#[0-9a-f]{6}"/g
 
-/** Rewrites the fill (and the stroke of the small versions) of every path. The geometry is not touched. */
+/**
+ * Rewrites the fill (and the stroke of the small versions) of every `<path>`, and nothing else: text outside the paths (the
+ * `<title>` with the brand name, which can say anything) is not paint. The geometry is not touched.
+ */
 export function recolorear(svg: string, hex: string): string {
   if (!HEX.test(hex)) throw new Error(`color no válido: ${hex}`)
   const color = hex.toLowerCase()
-  return svg.replace(PAINT, `$1="${color}"`)
+  return svg.replace(PATH, (etiqueta) => etiqueta.replace(PAINT, `$1="${color}"`))
 }
 
 /**
@@ -170,11 +174,9 @@ export function nombreVariante(marca: string, variante: Variante): string {
  */
 export function logoDePropuesta(p: { brandbook: { logo?: unknown }; logo_token?: unknown }): SavedLogo | null {
   const brief = leerLogo(p.brandbook.logo)
-  if (!brief || typeof p.logo_token !== 'string' || p.logo_token === '') return null
+  if (!brief || typeof p.logo_token !== 'string' || p.logo_token.trim() === '') return null
   return { brief, token: p.logo_token, elegida: null, ofrecidas: [], glifos: null }
 }
-
-const editable = (o: LogoOption, brief: SavedLogo['brief']) => opcionEditable(o, brief)
 
 /** Any two palette colors: only the geometry is checked with it, which does not depend on the color. */
 const PALETA_DE_PRUEBA = ['#000000', '#ffffff']
@@ -254,6 +256,21 @@ export function createLogoStore({ transport, clientId, ahora = Date.now }: LogoS
     return null
   }
 
+  /** A "no attempts left" is the browser's, not the board's: it ends by itself when the Worker says the attempts are back. */
+  const reinicioPasado = (resetAt: string | null): boolean => resetAt !== null && Date.parse(resetAt) <= ahora()
+
+  /** Forgets the "no attempts left" (and the quota that came with it) whose reset time has passed, without reloading the page. */
+  const soltarCuposVencidos = () => {
+    if (estado.status === 'sin-intentos' && reinicioPasado(estado.resetAt)) {
+      estado = { status: 'idle' }
+      cupo = null
+    }
+    if (estadoNombre.status === 'sin-intentos' && reinicioPasado(estadoNombre.resetAt)) {
+      estadoNombre = { status: 'idle' }
+      cupoNombre = null
+    }
+  }
+
   const calcular = (): LogoSnapshot => {
     const motivo = motivoDe()
     const motivoArmar = motivoArmarDe()
@@ -276,6 +293,12 @@ export function createLogoStore({ transport, clientId, ahora = Date.now }: LogoS
   const publicar = () => {
     snapshot = calcular()
     for (const oyente of [...oyentes]) oyente()
+  }
+
+  /** True if what the snapshot says is no longer true now (the clock moved: a token expired, a reset time came). */
+  const snapshotViejo = (): boolean => {
+    const ahoraSnapshot = calcular()
+    return (Object.keys(ahoraSnapshot) as (keyof LogoSnapshot)[]).some((k) => ahoraSnapshot[k] !== snapshot[k])
   }
 
   const elegida = (): { opcion: LogoOption; brief: SavedLogo['brief'] } | null =>
@@ -307,21 +330,27 @@ export function createLogoStore({ transport, clientId, ahora = Date.now }: LogoS
 
     restaurar(nuevo) {
       generacion++
-      // a stored option that no longer opens in the editor is dropped; the rest of the logo stays
-      const elegida = nuevo && nuevo.elegida && editable(nuevo.elegida, nuevo.brief) ? nuevo.elegida : null
+      // read with the same reader as a saved board (saved.ts): what is not a whole logo is no logo, and a broken part of a good
+      // one falls back alone (a chosen option that does not open in the editor, bad fingerprints)
+      const leido = leerLogoGuardado(nuevo)
       // glyphs that don't assemble with the symbol are dropped too, and nothing else of the logo
-      guardado = nuevo && { ...nuevo, elegida, glifos: glifosQueArman(elegida, nuevo.glifos ?? null, nuevo.brief) }
+      guardado = leido && { ...leido, glifos: glifosQueArman(leido.elegida, leido.glifos, leido.brief) }
       opciones = []
-      cupo = null
-      estado = { status: 'idle' }
-      estadoNombre = { status: 'idle' }
-      cupoNombre = null
+      // the quota is the browser's, not the board's: neither it nor a "no attempts left" goes away with the board
+      soltarCuposVencidos()
+      if (estado.status !== 'sin-intentos') estado = { status: 'idle' }
+      if (estadoNombre.status !== 'sin-intentos') estadoNombre = { status: 'idle' }
       tokenRechazado = false
       publicar()
     },
 
     async pedir(getTurnstile) {
-      if (!snapshot.puedePedir || guardado === null) return
+      // the clock is looked at now, not at the last snapshot: a token can expire (or a reset time come) with the tab open
+      soltarCuposVencidos()
+      if (motivoDe() !== null || guardado === null) {
+        if (snapshotViejo()) publicar()
+        return
+      }
       const mia = generacion
       const { brief, token } = guardado
       estado = { status: 'loading' }
@@ -388,9 +417,10 @@ export function createLogoStore({ transport, clientId, ahora = Date.now }: LogoS
 
     async armar(getTurnstile, nuevos) {
       const cambio = cambiarPares(nuevos)
-      // what it does not ask for still has to tell the listeners if the pairs it was given changed what is current
+      soltarCuposVencidos() // the clock is looked at now, as in pedir
+      // what it does not ask for still has to tell the listeners if the pairs it was given changed what is current, or if the clock did
       const sinPedir = () => {
-        if (cambio) publicar()
+        if (cambio || snapshotViejo()) publicar()
       }
       if (guardado === null || guardado.elegida === null) return sinPedir()
       if (estadoGlifos() === 'vigentes') return sinPedir() // the same name, tagline, treatment and pairs: nothing to ask

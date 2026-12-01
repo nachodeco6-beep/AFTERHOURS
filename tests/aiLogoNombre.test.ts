@@ -14,7 +14,8 @@ import { contornosReales, LOGO_BRIEF, opcionReal } from './helpers.ts'
 
 const EXPIRA = 1_893_456_000_000
 const TOKEN = `v1.${EXPIRA}.FIRMA-DE-PRUEBA`
-const AHORA = 1_800_000_000_000
+// antes del resetAt de los dobles (2026-12-01T09:00:00Z): un "sin intentos" dura hasta ese momento
+const AHORA = 1_760_000_000_000
 const CLIENTE = '123e4567-e89b-42d3-a456-426614174000'
 const PARES = { titular: 2, texto: 33 }
 const GLIFOS = contornosReales()
@@ -344,7 +345,7 @@ test('a failed assemble keeps the glyphs it already had for the old pair, and a 
   assert.equal(calls.length, 1)
 })
 
-test('after the own quota is spent, assembling is refused with its reason, until the project is restored', async () => {
+test('after the own quota is spent, assembling is refused with its reason, until its reset time, also in another project', async () => {
   const { fn, calls } = fakeWorker(falla('quota_exceeded', 429, { remaining: 0, resetAt: '2026-12-01T09:00:00Z' }))
   const store = nuevoStore(fn)
   store.restaurar(saved())

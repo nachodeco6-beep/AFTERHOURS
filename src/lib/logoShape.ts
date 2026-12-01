@@ -60,10 +60,16 @@ const CASOS = ['cuadrado', 'ancho', 'alto'] as const
 const DHASH = /^[0-9a-f]{16}$/
 export const esDhash = (v: unknown): v is string => str(v) && DHASH.test(v)
 
-/** The `logo` of schema v5. The Worker validates the content (lengths, banned words); the web only needs the shape. */
+/** A text with something in it: the schema asks for at least 1 character, and a text of only spaces says nothing. */
+const lleno = (v: unknown): v is string => str(v) && v.trim() !== ''
+
+/**
+ * The `logo` of schema v5. The Worker validates the content (lengths, banned words); the web needs the shape, and that the texts
+ * the schema asks to be non-empty (brand_name, subject, style, texto_sello, tagline) are not empty or blank.
+ */
 export function leerLogo(v: unknown): Logo | null {
   if (!isObj(v)) return null
-  if (!str(v.brand_name) || v.brand_name.trim() === '' || !str(v.subject) || !str(v.style) || !str(v.texto_sello) || !str(v.tagline)) return null
+  if (!lleno(v.brand_name) || !lleno(v.subject) || !lleno(v.style) || !lleno(v.texto_sello) || !lleno(v.tagline)) return null
   if (!oneOf(STROKES, v.stroke) || !oneOf(SHAPES, v.shape) || !oneOf(DETAILS, v.detail) || !oneOf(TEXTURES, v.texture)) return null
   if (!oneOf(TRATAMIENTOS, v.tratamiento_texto)) return null
   return {
@@ -111,6 +117,28 @@ export function topeNodosDe(logo: Pick<Logo, 'detail' | 'texture'>): number | nu
 export function opcionEditable(o: LogoOption, logo: Pick<Logo, 'detail' | 'texture'>, fill = '#000000'): boolean {
   const topeNodos = topeNodosDe(logo)
   return [o.svg, o.chica['16'].svg, o.chica['32'].svg].every((svg, i) => svgEditable(svg, { fill, topeNodos: i === 0 ? topeNodos : null }).length === 0)
+}
+
+// ─── The logo a project keeps ───────────────────────────────────────────────
+
+/**
+ * A logo as a project stores it, read once for everyone: saved.ts (opening a board) and aiLogo.restaurar (putting a logo in the
+ * store) use this same reader, so what is kept and what is shown are the same logo. Anything that is not a whole logo (no brief,
+ * a blank token) is null = no logo; a broken part of a good one falls back alone: a chosen option that is off the shape or does
+ * not open in the editor (section 10) is dropped, bad fingerprints become none. Never throws, whatever it is given.
+ */
+export function leerLogoGuardado(v: unknown): SavedLogo | null {
+  if (!isObj(v)) return null
+  const brief = leerLogo(v.brief)
+  if (!brief || !lleno(v.token)) return null
+  const elegida = leerOpcion(v.elegida)
+  return {
+    brief,
+    token: v.token,
+    elegida: elegida && opcionEditable(elegida, brief) ? elegida : null,
+    ofrecidas: Array.isArray(v.ofrecidas) && v.ofrecidas.every(esDhash) ? [...v.ofrecidas] : [],
+    glifos: leerGlifosGuardados(v.glifos),
+  }
 }
 
 // ─── The outlined texts of /logo-nombre (plan_W6.md, section 13) ────────────

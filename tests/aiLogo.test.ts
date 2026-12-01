@@ -13,7 +13,8 @@ import { LOGO_BRIEF, opcionReal, photo, L } from './helpers.ts'
 
 const EXPIRA = 1_893_456_000_000 // el vencimiento que lleva el token de prueba
 const TOKEN = `v1.${EXPIRA}.FIRMA-DE-PRUEBA`
-const AHORA = 1_800_000_000_000
+// antes del resetAt de los dobles (2026-12-01T09:00:00Z): un "sin intentos" dura hasta ese momento
+const AHORA = 1_760_000_000_000
 const CLIENTE = '123e4567-e89b-42d3-a456-426614174000'
 const OPCIONES = [opcionReal(0), opcionReal(1), opcionReal(2)]
 const OK = { opciones: OPCIONES, backend: 'modal', grillas: 1, remaining: 0, resetAt: '2026-12-01T09:00:00Z' }

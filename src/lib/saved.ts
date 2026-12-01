@@ -14,7 +14,7 @@ import { MAX_COLORS, MIN_COLORS, ROLES, type LabColor, type PaletteEdit, type Ro
 import { hexToRgb, rgbToHex } from './color.ts'
 import type { Template } from './compose.ts'
 import { DEFAULT_FORMAT, FORMAT_ORDER, type Format } from './formats.ts'
-import { esDhash, leerGlifosGuardados, leerLogo, leerOpcion, type SavedLogo } from './logoShape.ts'
+import { leerLogoGuardado, type SavedLogo } from './logoShape.ts'
 import { DEFAULT_TYPE_STYLE, type PickedFonts, type TypeStyle } from './typography.ts'
 
 export type { SavedLogo }
@@ -165,19 +165,7 @@ function readBrandbook(v: unknown): Brandbook | null {
 }
 
 /** The stored logo; a corrupt one is dropped as a field, and a broken part of a good one falls back alone. */
-function readLogo(v: unknown): SavedLogo | null {
-  if (typeof v !== 'object' || v === null || Array.isArray(v)) return null
-  const o = v as Record<string, unknown>
-  const brief = leerLogo(o.brief)
-  if (!brief || !str(o.token) || o.token === '') return null
-  return {
-    brief,
-    token: o.token,
-    elegida: leerOpcion(o.elegida),
-    ofrecidas: Array.isArray(o.ofrecidas) && o.ofrecidas.every(esDhash) ? o.ofrecidas : [],
-    glifos: leerGlifosGuardados(o.glifos),
-  }
-}
+const readLogo = leerLogoGuardado
 
 function readDismissal(v: unknown): DivergenceDismissal | null {
   if (!isObj(v) || !num(v.d) || !Array.isArray(v.photoIds) || !v.photoIds.every(str)) return null
