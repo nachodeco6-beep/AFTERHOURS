@@ -72,6 +72,7 @@ test('the key of the glyphs changes with each of the 6 inputs and with the font 
     ['par_titular', claveGlifos(LOGO_BRIEF, { ...PARES, titular: 3 })],
     ['par_texto', claveGlifos(LOGO_BRIEF, { ...PARES, texto: 34 })],
     ['textos', claveGlifos(LOGO_BRIEF, PARES, { ...PLANTILLAS.textos, sello: { tipografia: 'texto', caja: 'tratamiento', espaciado: 'tratamiento' } })],
+    ['textos del nombre del sello', claveGlifos(LOGO_BRIEF, PARES, { ...PLANTILLAS.textos, sello_nombre: { tipografia: 'titular', caja: 'mayusculas', espaciado: 'normal' } })],
   ]
   for (const [campo, clave] of otros) assert.notEqual(clave, base, campo)
   assert.equal(new Set([base, ...otros.map(([, c]) => c)]).size, otros.length + 1, 'las 7 claves son distintas entre sí')
@@ -223,6 +224,17 @@ test('the 8 variants come out of armarLogo with the glyphs, open in the editor, 
   }
   assert.equal(colores.size, 5, 'cada paleta da su color: se rearmó de verdad')
   assert.equal(calls.length, 1, 'cero pedidos nuevos al cambiar la paleta')
+})
+
+test('the seal of the assembled logo reads the NAME first (top arc) and the seal text after it (bottom arc)', async () => {
+  const store = nuevoStore(fakeWorker().fn)
+  store.restaurar(saved())
+  await store.armar(turnstile().get, PARES)
+  const sello = store.armado(PALETAS[0])!.variantes.sello.svg
+  const letras = [...sello.matchAll(/data-ah-glifo="([^"]*)"/g)].map((m) => m[1]).join('')
+  const sinEspacios = (t: string) => t.replaceAll(' ', '')
+  assert.notEqual(GLIFOS.sello_nombre.texto, GLIFOS.sello.texto, 'el test necesita dos textos distintos')
+  assert.equal(letras, sinEspacios(GLIFOS.sello_nombre.texto) + sinEspacios(GLIFOS.sello.texto))
 })
 
 test('the downloads are the 8 variants, each a file named after the brand, in the palette color, and they open in the editor', async () => {

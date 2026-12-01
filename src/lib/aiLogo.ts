@@ -187,7 +187,7 @@ function ensamblar(opcion: LogoOption, glifos: SavedGlifos, brief: Logo, colores
     simbolo: { svg: opcion.svg, chica: opcion.chica },
     nombre: glifos.nombre,
     tagline: glifos.tagline,
-    sello: glifos.sello,
+    sello: { nombre: glifos.sello_nombre, texto: glifos.sello },
     colores,
     titulo: brief.brand_name,
     topeNodos: topeNodosDe(brief),
@@ -447,7 +447,9 @@ export function createLogoStore({ transport, clientId, ahora = Date.now }: LogoS
         )
         if (!vigente() || guardado === null) return
         cupoNombre = { remaining: res.remaining, resetAt: res.resetAt }
-        const glifos: SavedGlifos = { clave: claveGlifos(brief, nuevos), nombre: res.nombre, tagline: res.tagline, sello: res.sello }
+        const glifos: SavedGlifos = {
+          clave: claveGlifos(brief, nuevos), nombre: res.nombre, tagline: res.tagline, sello_nombre: res.sello_nombre, sello: res.sello,
+        }
         if (glifosQueArman(guardado.elegida, glifos, brief) === null) {
           // the Worker's contract broke (the glyphs do not assemble): it is not kept, and it is shown as a failure
           estadoNombre = { status: 'error', code: 'bad_response' }

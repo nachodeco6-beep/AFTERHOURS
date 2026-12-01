@@ -434,12 +434,14 @@ test('generateLogoNombre posts clientId, turnstile token, logo, logo_token and t
   assert.deepEqual(JSON.parse(String(calls[0].init?.body)), nombreReq)
 })
 
-test('a 200 with the 3 contours resolves with them and the quota of /logo-nombre', async () => {
+test('a 200 with the 4 contours resolves with them and the quota of /logo-nombre', async () => {
   const { fn } = fakeFetch(respond(200, nombreOk))
   const res = await generateLogoNombre(nombreReq, transport(fn))
   assert.deepEqual(res.nombre, nombreOk.nombre)
   assert.deepEqual(res.tagline, nombreOk.tagline)
+  assert.deepEqual(res.sello_nombre, nombreOk.sello_nombre)
   assert.deepEqual(res.sello, nombreOk.sello)
+  assert.equal(res.sello_nombre.tratamiento, 'mayusculas-amplio', 'el sello va siempre en mayúsculas con espaciado amplio')
   assert.equal(res.tagline.tratamiento, null, 'el tagline va "como viene"')
   assert.equal(res.remaining, 4)
   assert.equal(res.resetAt, '2026-12-01T09:00:00Z')
@@ -513,6 +515,12 @@ test('a 200 the web cannot use is bad_response: a contour missing, empty, with a
     sinNombre,
     { ...nombreOk, tagline: null },
     { ...nombreOk, sello: { ...bueno.sello, glifos: [] } },
+    { ...nombreOk, sello_nombre: null },
+    { ...nombreOk, sello_nombre: { ...bueno.sello_nombre, glifos: [] } },
+    // Nacho (30/11): el sello va SIEMPRE en mayúsculas con espaciado amplio; la web no lo toma con otro tratamiento
+    { ...nombreOk, sello: { ...bueno.sello, tratamiento: 'minusculas-normal' } },
+    { ...nombreOk, sello_nombre: { ...bueno.sello_nombre, tratamiento: 'mayusculas-ajustado' } },
+    { ...nombreOk, sello: { ...bueno.sello, tratamiento: null } },
     { ...nombreOk, nombre: { ...bueno.nombre, unidades_em: 2048 } },
     { ...nombreOk, nombre: { ...bueno.nombre, fill_rule: 'evenodd' } },
     { ...nombreOk, nombre: { ...bueno.nombre, glifos: bueno.nombre.glifos.map((g) => ({ ...g, d: null })) } },

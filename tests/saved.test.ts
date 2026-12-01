@@ -439,6 +439,8 @@ test('corrupt glyphs are dropped as a field and the rest of the logo and the boa
     'sin clave': { ...GLIFOS, clave: undefined },
     'clave vacía': { ...GLIFOS, clave: '' },
     'sin tagline': { ...GLIFOS, tagline: undefined },
+    'sin el nombre del sello (el v5 de antes de que el sello llevara el nombre)': { ...GLIFOS, sello_nombre: undefined },
+    'el nombre del sello sin glifos': { ...GLIFOS, sello_nombre: { ...GLIFOS.sello_nombre, glifos: [] } },
     'nombre sin glifos': { ...GLIFOS, nombre: { ...GLIFOS.nombre, glifos: [] } },
     'sello con otra unidad': { ...GLIFOS, sello: { ...GLIFOS.sello, unidades_em: 2048 } },
     'un glifo con x que no es número': { ...GLIFOS, tagline: { ...GLIFOS.tagline, glifos: [{ texto: 'a', x: 'cero', avance: 1, d: 'M0 0Z' }] } },

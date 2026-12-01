@@ -18,7 +18,7 @@ import type {
 } from '../../shared/types.ts'
 import { MOODS, type Mood } from '../data/moods.ts'
 import { PALETTES } from '../data/palettes.ts'
-import { leerContornos, leerOpcion, opcionEditable } from './logoShape.ts'
+import { leerContornos, leerOpcion, opcionEditable, tratamientoFijo } from './logoShape.ts'
 import { pairById } from './pairing.ts'
 import type { KeyValue } from './saved.ts'
 
@@ -235,14 +235,23 @@ export async function generateLogo(req: LogoRequest, t: AiTransport, signal?: Ab
   return usable
 }
 
-/** The 3 contours /logo-nombre answers, or null if the web can't use them (the Worker already checks the same: a failure here is a broken contract). */
+/**
+ * The 4 contours /logo-nombre answers (name, tagline, and the name and the text of the seal), or null if the web can't use them
+ * (the Worker already checks the same: a failure here is a broken contract). The seal is always drawn with the fixed treatment
+ * of `textos` (mayusculas-amplio, Nacho 30/11): one with another treatment is not taken.
+ */
 function usableLogoNombreResponse(body: Record<string, unknown>): LogoNombreResponse | null {
   const nombre = leerContornos(body.nombre)
   const tagline = leerContornos(body.tagline)
+  const selloNombre = leerContornos(body.sello_nombre)
   const sello = leerContornos(body.sello)
-  if (nombre === null || tagline === null || sello === null) return null
+  if (nombre === null || tagline === null || selloNombre === null || sello === null) return null
+  for (const [rol, c] of [['sello_nombre', selloNombre], ['sello', sello]] as const) {
+    const fijo = tratamientoFijo(rol)
+    if (fijo !== null && c.tratamiento !== fijo) return null
+  }
   if (!esCupo(body.remaining) || !(str(body.resetAt) || body.resetAt === null)) return null
-  return { nombre, tagline, sello, remaining: body.remaining, resetAt: body.resetAt }
+  return { nombre, tagline, sello_nombre: selloNombre, sello, remaining: body.remaining, resetAt: body.resetAt }
 }
 
 /**

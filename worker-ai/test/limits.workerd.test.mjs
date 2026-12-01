@@ -394,17 +394,19 @@ test('nombre counter on the real object: the second request of the day is a 429,
     const firstBody = await first.json()
     assert.equal(first.status, 200, JSON.stringify(firstBody))
     assert.equal(firstBody.nombre.texto, LOGO.brand_name)
+    assert.equal(firstBody.sello_nombre.texto, LOGO.brand_name)
+    assert.equal(firstBody.sello_nombre.tratamiento, 'mayusculas-amplio')
     assert.equal(firstBody.remaining, 0)
     const second = await askNombre(mf, client, ip)
     assert.equal(second.status, 429)
     assert.equal((await second.json()).error.code, 'quota_exceeded')
-    assert.equal(nombreCalls, 3, 'el segundo se rechaza sin llamar a Modal')
+    assert.equal(nombreCalls, 4, 'el segundo se rechaza sin llamar a Modal (las 4 llamadas son las del primero)')
 
     nombreCalls = 0
     const other = newClient()
     const results = await readAll([askNombre(mf, other, ip), askNombre(mf, other, ip)])
     assert.deepEqual(results.map((r) => r.status).sort(), [200, 429], JSON.stringify(results))
-    assert.equal(nombreCalls, 3)
+    assert.equal(nombreCalls, 4, 'de los dos pedidos a la vez, uno solo llamó a Modal (4 llamadas)')
     assert.deepEqual(nombreUnexpected, [])
 
     // Neither the text attempts nor the logo ones of that browser are touched.

@@ -1,5 +1,5 @@
 // POST /logo-nombre end to end through the built Worker (W6, step 12c): signature, Turnstile, the `nombre` ledger on real
-// SQLite and the 3 calls to /nombre. Every answer here is SIMULATED: siteverify and Modal are spies written by hand
+// SQLite and the 4 calls to /nombre. Every answer here is SIMULATED: siteverify and Modal are spies written by hand
 // (nombreModal in test/support/modal.mjs is not the output of the real endpoint). The real call is step 12b.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -103,7 +103,14 @@ const rows = (sql, ...bindings) => namespace.storage.sql.exec(sql, ...bindings).
 const nombreCalls = () => rows('SELECT COALESCE(SUM(calls), 0) AS n FROM nombre_global_calls')[0].n
 const nombreCharged = () => rows('SELECT COUNT(*) AS n FROM nombre_charges WHERE charged = 1')[0].n
 const nombreLogs = () => logs.map((line) => JSON.parse(line)).filter((line) => line.event === 'logo_nombre')
-const porRol = (rol) => modal.find((m) => m.body.texto === { nombre: LOGO.brand_name, tagline: LOGO.tagline, sello: LOGO.texto_sello }[rol])
+// The name and the name of the seal have the same text: the treatment tells them apart (the seal is always mayusculas-amplio)
+const PEDIDO_DE = {
+  nombre: [LOGO.brand_name, 'mayusculas-ajustado'],
+  tagline: [LOGO.tagline, null],
+  sello_nombre: [LOGO.brand_name, 'mayusculas-amplio'],
+  sello: [LOGO.texto_sello, 'mayusculas-amplio'],
+}
+const porRol = (rol) => modal.find((m) => m.body.texto === PEDIDO_DE[rol][0] && (m.body.tratamiento ?? null) === PEDIDO_DE[rol][1])
 
 async function assertError(res, httpStatus, code) {
   assert.equal(res.status, httpStatus)
@@ -115,19 +122,21 @@ async function assertError(res, httpStatus, code) {
 
 // ─── The happy path ─────────────────────────────────────────────────────────
 
-test('200: the 3 texts come from the signed brief, each with the role and treatment that `textos` says', async () => {
+test('200: the 4 texts come from the signed brief, each with the role and treatment that `textos` says', async () => {
   const res = await askNombre()
   assert.equal(res.status, 200)
   const body = await res.json()
-  assert.deepEqual(Object.keys(body).sort(), ['nombre', 'remaining', 'resetAt', 'sello', 'tagline'])
-  assert.equal(modal.length, 3)
-  // logo_plantillas.json: nombre = titular + tratamiento, tagline = texto + como viene, sello = titular + tratamiento
+  assert.deepEqual(Object.keys(body).sort(), ['nombre', 'remaining', 'resetAt', 'sello', 'sello_nombre', 'tagline'])
+  assert.equal(modal.length, 4)
+  // logo_plantillas.json: nombre = titular + tratamiento, tagline = texto + como viene, sello y su nombre = titular en mayusculas-amplio
   assert.deepEqual(porRol('nombre').body, { par: PAR_TITULAR, texto: 'Taller Nocturno', rol: 'titular', tratamiento: 'mayusculas-ajustado' })
   assert.deepEqual(porRol('tagline').body, { par: PAR_TEXTO, texto: 'Ruido de calle, luz de sodio.', rol: 'texto' })
-  assert.deepEqual(porRol('sello').body, { par: PAR_TITULAR, texto: 'ABIERTO DE NOCHE', rol: 'titular', tratamiento: 'mayusculas-ajustado' })
+  assert.deepEqual(porRol('sello_nombre').body, { par: PAR_TITULAR, texto: 'Taller Nocturno', rol: 'titular', tratamiento: 'mayusculas-amplio' })
+  assert.deepEqual(porRol('sello').body, { par: PAR_TITULAR, texto: 'ABIERTO DE NOCHE', rol: 'titular', tratamiento: 'mayusculas-amplio' })
   assert.equal(body.nombre.texto, 'Taller Nocturno')
   assert.equal(body.tagline.tratamiento, null)
-  assert.equal(body.sello.tratamiento, 'mayusculas-ajustado')
+  assert.equal(body.sello_nombre.tratamiento, 'mayusculas-amplio')
+  assert.equal(body.sello.tratamiento, 'mayusculas-amplio')
   assert.equal(body.remaining, 1, 'NOMBRE_PER_24H = 2')
   assert.ok(Date.parse(body.resetAt) > Date.now() + 23 * 60 * 60 * 1000)
   assert.equal(siteverify.length, 1)
@@ -157,15 +166,15 @@ test('extra fields in the body are ignored, as /logo does: Modal always gets the
     nombre: { texto: 'x' },
   })
   assert.equal(res.status, 200)
-  assert.equal(modal.length, 3)
-  assert.deepEqual(modal.map((m) => m.body.texto).sort(), ['ABIERTO DE NOCHE', 'Ruido de calle, luz de sodio.', 'Taller Nocturno'])
+  assert.equal(modal.length, 4)
+  assert.deepEqual(modal.map((m) => m.body.texto).sort(), ['ABIERTO DE NOCHE', 'Ruido de calle, luz de sodio.', 'Taller Nocturno', 'Taller Nocturno'])
   assert.ok(modal.every((m) => !JSON.stringify(m.body).includes('TEXTO LIBRE') && !JSON.stringify(m.body).includes('Otro nombre')))
   assert.deepEqual(porRol('nombre').body, { par: PAR_TITULAR, texto: 'Taller Nocturno', rol: 'titular', tratamiento: 'mayusculas-ajustado' })
 })
 
 test('the answer keeps only what armarLogo uses: no fuente, versiones, ms or metricas.caja', async () => {
   const body = await (await askNombre()).json()
-  for (const rol of ['nombre', 'tagline', 'sello']) {
+  for (const rol of ['nombre', 'tagline', 'sello_nombre', 'sello']) {
     assert.deepEqual(Object.keys(body[rol]).sort(), ['fill_rule', 'glifos', 'metricas', 'texto', 'tratamiento', 'unidades_em'], rol)
     assert.deepEqual(Object.keys(body[rol].metricas).sort(), ['alto_mayuscula', 'avance'], rol)
     assert.equal(body[rol].unidades_em, 1000)
@@ -174,7 +183,7 @@ test('the answer keeps only what armarLogo uses: no fuente, versiones, ms or met
   }
 })
 
-test('the 3 calls go out together, not one after the other', async () => {
+test('the 4 calls go out together, not one after the other', async () => {
   let inFlight = 0
   let peak = 0
   modalStep = async (body) => {
@@ -184,7 +193,7 @@ test('the 3 calls go out together, not one after the other', async () => {
     return respuestaNormal(body)
   }
   assert.equal((await askNombre()).status, 200)
-  assert.equal(peak, 3)
+  assert.equal(peak, 4)
 })
 
 // ─── The signature: nothing is called ───────────────────────────────────────
@@ -252,7 +261,7 @@ test('par_titular and par_texto have to be ids of TYPE_PAIRS: anything else is a
     }
   }
   for (const ok of [1, 62]) assert.equal((await askNombre({ par_titular: ok, par_texto: ok, clientId: crypto.randomUUID() })).status, 200)
-  assert.equal(modal.length, 6, 'solo los dos pedidos buenos llamaron a Modal (3 llamadas cada uno)')
+  assert.equal(modal.length, 8, 'solo los dos pedidos buenos llamaron a Modal (4 llamadas cada uno)')
 })
 
 test('/logo-nombre only takes POST', async () => {
@@ -273,24 +282,24 @@ test('the 3rd request of a browser is a 429 and calls nothing; the other ledgers
   assert.equal((await askNombre({ clientId: OTHER })).status, 200, 'otro navegador tiene los suyos')
 })
 
-test('a reservation sets aside 3 calls, settling keeps the 3 that were made, and only a good answer is charged', async () => {
+test('a reservation sets aside 4 calls, settling keeps the 4 that were made, and only a good answer is charged', async () => {
   let duranteLaLlamada = null
   modalStep = (body) => {
     duranteLaLlamada ??= nombreCalls()
     return respuestaNormal(body)
   }
   assert.equal((await askNombre()).status, 200)
-  assert.equal(duranteLaLlamada, 3)
-  assert.equal(nombreCalls(), 3)
+  assert.equal(duranteLaLlamada, 4)
+  assert.equal(nombreCalls(), 4)
   assert.equal(nombreCharged(), 1)
 })
 
-test('the global cap counts calls: a cap of 3 closes after one request, and a cap below 3 is a missing_config', async () => {
-  env.NOMBRE_GLOBAL_PER_DAY = '3'
+test('the global cap counts calls: a cap of 4 closes after one request, and a cap below 4 is a missing_config', async () => {
+  env.NOMBRE_GLOBAL_PER_DAY = '4'
   assert.equal((await askNombre()).status, 200)
   await assertError(await askNombre({ clientId: OTHER }), 429, 'global_limit')
-  assert.equal(modal.length, 3)
-  env.NOMBRE_GLOBAL_PER_DAY = '2'
+  assert.equal(modal.length, 4)
+  env.NOMBRE_GLOBAL_PER_DAY = '3'
   const body = await assertError(await askNombre(), 500, 'missing_config')
   assert.match(body.error.message, /NOMBRE_GLOBAL_PER_DAY/)
 })
@@ -305,7 +314,7 @@ test('the IP cap is its own: the 3rd request from one IP, with different browser
 
 // ─── Errors of Modal: classified, and none of them is charged ───────────────
 
-test('glifo_faltante from Modal is a 502 ai_invalid_output: not charged, the 3 calls still count', async () => {
+test('glifo_faltante from Modal is a 502 ai_invalid_output: not charged, the 4 calls still count', async () => {
   modalStep = (body) =>
     body.rol === 'texto'
       ? Response.json({ error: 'glifo_faltante', detalle: 'la fuente X no tiene 1 de los caracteres del texto', faltan: ['中'] }, { status: 400 })
@@ -313,7 +322,7 @@ test('glifo_faltante from Modal is a 502 ai_invalid_output: not charged, the 3 c
   const body = await assertError(await askNombre(), 502, 'ai_invalid_output')
   assert.equal(body.remaining, 2, 'no se descontó el intento')
   assert.equal(nombreCharged(), 0)
-  assert.equal(nombreCalls(), 3)
+  assert.equal(nombreCalls(), 4)
   assert.ok(!JSON.stringify(body).includes('中'))
 })
 
@@ -341,7 +350,7 @@ test('a 5xx, a network error, a timeout or an unusable answer is a 503 ai_unavai
     'glifo sin d ni texto': (b) => Response.json(nombreModal(b.rol, b.texto, b.tratamiento ?? null, { glifos: [{ x: 0 }] })),
   }
   for (const [name, falla] of Object.entries(fallas)) {
-    // Only the tagline fails: one broken call is enough to throw the logo away, so the other two cannot make it pass.
+    // Only the tagline fails: one broken call is enough to throw the logo away, so the other three cannot make it pass.
     modalStep = (body) => (body.rol === 'texto' ? falla(body) : respuestaNormal(body))
     const body = await assertError(await askNombre({ clientId: crypto.randomUUID() }), 503, 'ai_unavailable')
     assert.ok(!('nombre' in body), name)
@@ -358,7 +367,20 @@ test('a call that never answers is cut at NOMBRE_TIMEOUT_BUDGET_MS and is a 503,
   assert.ok(Date.now() - t0 < 1500, 'cortó cerca del presupuesto')
   assert.equal(nombreCharged(), 0)
   const [linea] = nombreLogs()
-  assert.deepEqual(linea.llamadas.map((l) => l.resultado).sort(), ['ok', 'ok', 'timeout'])
+  assert.deepEqual(linea.llamadas.map((l) => l.resultado).sort(), ['ok', 'ok', 'ok', 'timeout'])
+})
+
+test('an answer with another treatment than the one asked is unusable: the seal is ALWAYS mayusculas-amplio, not charged', async () => {
+  const otroTratamiento = { 'el sello': ['ABIERTO DE NOCHE', 'minusculas-normal'], 'el nombre del sello': ['Taller Nocturno', 'titulo-normal'] }
+  for (const [name, [texto, tratamiento]] of Object.entries(otroTratamiento)) {
+    modalStep = (body) =>
+      body.texto === texto && body.tratamiento === 'mayusculas-amplio'
+        ? Response.json(nombreModal(body.rol, body.texto, tratamiento))
+        : respuestaNormal(body)
+    const body = await assertError(await askNombre({ clientId: crypto.randomUUID() }), 503, 'ai_unavailable')
+    assert.ok(!('sello' in body), name)
+  }
+  assert.equal(nombreCharged(), 0)
 })
 
 // ─── Configuration ──────────────────────────────────────────────────────────
@@ -399,9 +421,9 @@ test('one clean log line per request that reached Modal: no text, token, clientI
   assert.equal(lineas.length, 2)
   assert.equal(lineas[0].outcome, 'ok')
   assert.equal(lineas[0].charged, true)
-  assert.equal(lineas[0].global_calls_today, 3)
-  assert.deepEqual(lineas[0].llamadas.map((l) => l.rol), ['nombre', 'tagline', 'sello'])
-  assert.deepEqual(lineas[0].llamadas.map((l) => l.resultado), ['ok', 'ok', 'ok'])
+  assert.equal(lineas[0].global_calls_today, 4)
+  assert.deepEqual(lineas[0].llamadas.map((l) => l.rol), ['nombre', 'tagline', 'sello_nombre', 'sello'])
+  assert.deepEqual(lineas[0].llamadas.map((l) => l.resultado), ['ok', 'ok', 'ok', 'ok'])
   assert.equal(lineas[1].outcome, 'no_disponible')
   assert.equal(lineas[1].charged, false)
   const todo = logs.concat(errors).join('\n')
@@ -440,5 +462,5 @@ test('the NOMBRE_ variables of wrangler.toml pass the rules of the Worker: a req
   assert.equal(res.status, 200, JSON.stringify(await res.clone().json()))
   assert.equal((await res.json()).remaining, Number(vars.NOMBRE_PER_24H) - 1)
   assert.ok(Number(vars.NOMBRE_HOLD_MS) >= Number(vars.NOMBRE_TIMEOUT_BUDGET_MS) + 5000, 'la reserva dura más que el presupuesto más el margen')
-  assert.ok(Number(vars.NOMBRE_GLOBAL_PER_DAY) >= 3)
+  assert.ok(Number(vars.NOMBRE_GLOBAL_PER_DAY) >= 4)
 })

@@ -255,6 +255,9 @@ export interface LogoNombreRequest {
 export interface LogoNombreResponse extends QuotaInfo {
   nombre: NombreContornos
   tagline: NombreContornos
+  /** The brand name for the seal (top arc): the headline font in mayusculas-amplio, always (Nacho, 30/11) */
+  sello_nombre: NombreContornos
+  /** The seal text (bottom arc), also in mayusculas-amplio */
   sello: NombreContornos
 }
 

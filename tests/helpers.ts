@@ -67,7 +67,8 @@ interface ContornosFixture {
 const ENTRADA = JSON.parse(readFileSync(new URL('./fixtures/logo_armado_entrada.json', import.meta.url), 'utf8')) as {
   nombres: Record<string, ContornosFixture>
   tagline: ContornosFixture
-  sello: ContornosFixture
+  /** El nombre y el texto del sello, los dos en mayúsculas con espaciado amplio (Nacho, 30/11) */
+  sello: { nombre: ContornosFixture; texto: ContornosFixture }
 }
 
 /** Lo que `/nombre` da para un texto, recortado a lo que entrega `/logo-nombre` (NombreContornos): glifos reales, no escritos a mano. */
@@ -82,7 +83,14 @@ function contornos(f: ContornosFixture): NombreContornos {
   }
 }
 
-/** Una respuesta de `/logo-nombre` (sin el cupo) con el nombre `corto`, el tagline y el sello de la fixture. */
-export function contornosReales(nombre: 'corto' | 'medio' | 'largo' | 'musgo' | 'descendentes' = 'corto'): Pick<LogoNombreResponse, 'nombre' | 'tagline' | 'sello'> {
-  return { nombre: contornos(ENTRADA.nombres[nombre]), tagline: contornos(ENTRADA.tagline), sello: contornos(ENTRADA.sello) }
+/** Una respuesta de `/logo-nombre` (sin el cupo) con el nombre `corto`, el tagline y el nombre y el texto del sello de la fixture. */
+export function contornosReales(
+  nombre: 'corto' | 'medio' | 'largo' | 'musgo' | 'descendentes' = 'corto',
+): Pick<LogoNombreResponse, 'nombre' | 'tagline' | 'sello_nombre' | 'sello'> {
+  return {
+    nombre: contornos(ENTRADA.nombres[nombre]),
+    tagline: contornos(ENTRADA.tagline),
+    sello_nombre: contornos(ENTRADA.sello.nombre),
+    sello: contornos(ENTRADA.sello.texto),
+  }
 }

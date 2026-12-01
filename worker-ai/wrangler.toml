@@ -71,20 +71,20 @@ LOGO_GLOBAL_PER_DAY = "30"
 # Cuánto dura una reserva de logo si nadie la cierra. Tiene que ser al menos LOGO_TIMEOUT_BUDGET_MS + 10000.
 LOGO_HOLD_MS = "120000"
 
-# Logo completo (W6, paso 12c): el endpoint /logo-nombre, un proxy a /nombre de modal-logo (sin IA). Pide 3 contornos a la vez
-# (nombre, tagline y sello); el texto sale del logo firmado y qué tipografía y caja lleva cada uno, de `textos` de
+# Logo completo (W6, paso 12c): el endpoint /logo-nombre, un proxy a /nombre de modal-logo (sin IA). Pide 4 contornos a la vez
+# (nombre, tagline, y el nombre y el texto del sello); el texto sale del logo firmado y qué tipografía y caja lleva cada uno, de `textos` de
 # shared/ai/logo_plantillas.json.
 # URL de `nombre` (modal-logo/app.py, CPU), con la misma regla (https, sin query ni fragmento):
 # MODAL_NOMBRE_URL = "https://..."
-# Presupuesto de un pedido: las 3 llamadas juntas, con un arranque en frío de Modal. PROVISIONAL (se mide en el paso 12b).
+# Presupuesto de un pedido: las 4 llamadas juntas, con un arranque en frío de Modal. PROVISIONAL (se mide en el paso 12b).
 NOMBRE_TIMEOUT_BUDGET_MS = "15000"
 # Límites propios (D6, D9), aparte de los de texto y de logo. Valores de DESARROLLO; los definitivos salen de P2.
 # Pedidos buenos por navegador, en ventana móvil de 24 h.
 NOMBRE_PER_24H = "5"
 # Pedidos buenos por IP, en ventana móvil de 24 h.
 NOMBRE_IP_PER_DAY = "15"
-# LLAMADAS a /nombre por día UTC (también las fallidas). Cada pedido aparta 3 y devuelve las que no usó. Mínimo: 3.
-NOMBRE_GLOBAL_PER_DAY = "150"
+# LLAMADAS a /nombre por día UTC (también las fallidas). Cada pedido aparta 4 y devuelve las que no usó. Mínimo: 4. 200 = unos 50 pedidos por día, como con 3 llamadas y 150.
+NOMBRE_GLOBAL_PER_DAY = "200"
 # Cuánto dura una reserva si nadie la cierra. Tiene que ser al menos NOMBRE_TIMEOUT_BUDGET_MS + 5000.
 NOMBRE_HOLD_MS = "30000"
 

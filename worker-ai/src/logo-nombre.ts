@@ -1,9 +1,10 @@
 /**
- * W6, step 12c: the three outlined texts of a logo (name, tagline, seal) from /nombre of modal-logo (plan_W6.md, section 13).
+ * W6, step 12c: the four outlined texts of a logo (name, tagline, and the name and the text of the seal) from /nombre of modal-logo
+ * (plan_W6.md, section 13; the seal with the name: decisions of Nacho of 30/11, section 8).
  *
  * The Worker is a proxy with no AI: it takes the TEXT from the signed brief (never from the body of the request), decides for
  * each text which font, which pair and which box to ask /nombre for from `textos` of shared/ai/logo_plantillas.json, makes
- * the 3 calls together and passes on only what `armarLogo` of the web uses. Whatever Nacho decides about the tagline or the
+ * the 4 calls together and passes on only what `armarLogo` of the web uses. Whatever Nacho decides about the tagline or the
  * seal is one line of that JSON.
  */
 import type { Logo, NombreContornos, NombreGlifo, TratamientoTexto } from '../../shared/types.ts'
@@ -11,8 +12,8 @@ import { codigoModal400, modalUrl, parseJson, positiveInt, postModal } from './l
 
 // ─── Settings ───────────────────────────────────────────────────────────────
 
-/** The 3 calls of one request: what a reservation sets aside on the global cap of the `nombre` ledger. */
-export const NOMBRE_LLAMADAS = 3
+/** The 4 calls of one request: what a reservation sets aside on the global cap of the `nombre` ledger. */
+export const NOMBRE_LLAMADAS = 4
 
 /** How much longer than the budget a reservation has to last, at least (the logo one asks for 10 s). */
 export const NOMBRE_HOLD_MARGIN_MS = 5000
@@ -20,7 +21,7 @@ export const NOMBRE_HOLD_MARGIN_MS = 5000
 export interface NombreEnv {
   /** URL of `nombre` of modal-logo/app.py (modal serve or deploy). Same rule as MODAL_PROCESAR_URL */
   MODAL_NOMBRE_URL?: string
-  /** The 3 calls to /nombre, together (15000, PROVISIONAL: measure it in step 12b) */
+  /** The 4 calls to /nombre, together (15000, PROVISIONAL: measure it in step 12b) */
   NOMBRE_TIMEOUT_BUDGET_MS?: string
   /** Valid requests per browser in the rolling window (PROVISIONAL: P2 is open) */
   NOMBRE_PER_24H?: string
@@ -63,22 +64,38 @@ export function nombreSettings(env: NombreEnv): NombreSettings | { missing: stri
 
 // ─── What each text asks /nombre for (from `textos` of logo_plantillas.json) ─────────────────────────────────────────
 
-export type RolTexto = 'nombre' | 'tagline' | 'sello'
-export const ROLES_TEXTO: readonly RolTexto[] = ['nombre', 'tagline', 'sello']
+const TRATAMIENTOS: ReadonlySet<string> = new Set<TratamientoTexto>([
+  'mayusculas-ajustado',
+  'mayusculas-normal',
+  'mayusculas-amplio',
+  'minusculas-ajustado',
+  'minusculas-normal',
+  'titulo-ajustado',
+  'titulo-normal',
+])
+const CAJAS: ReadonlySet<string> = new Set(['mayusculas', 'minusculas', 'titulo'])
+const ESPACIADOS: ReadonlySet<string> = new Set(['ajustado', 'normal', 'amplio'])
+
+export type RolTexto = 'nombre' | 'tagline' | 'sello_nombre' | 'sello'
+export const ROLES_TEXTO: readonly RolTexto[] = ['nombre', 'tagline', 'sello_nombre', 'sello']
 
 export interface PlanTexto {
   /** 'titular' or 'texto': the font of the pair asked for, and the `rol` of /nombre */
   tipografia: 'titular' | 'texto'
-  /** true: the treatment of the brief (box and spacing); false: "como viene", spacing normal */
-  conTratamiento: boolean
+  /**
+   * 'brief': the treatment of the brief (box and spacing); null: "como viene", spacing normal; one of the 7 treatments: that one
+   * always, whatever the brief says (the seal: mayusculas-amplio, decision 4 of Nacho).
+   */
+  tratamiento: 'brief' | TratamientoTexto | null
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /**
  * `textos` of shared/ai/logo_plantillas.json, checked against what /nombre can do: a headline font always has a treatment
- * (/nombre asks for it), and "como viene" goes with normal spacing, a box with its own spacing. Anything else is a broken
- * configuration: it throws, it is not guessed.
+ * (/nombre asks for it: the brief's or a fixed one), "como viene" goes with normal spacing, the box "tratamiento" with the
+ * spacing "tratamiento", and a fixed box (mayusculas, minusculas, titulo) with a spacing that makes one of the 7 treatments.
+ * Anything else is a broken configuration: it throws, it is not guessed.
  */
 export function planDeTextos(textos: unknown): Record<RolTexto, PlanTexto> {
   if (!isObject(textos) || Object.keys(textos).sort().join() !== [...ROLES_TEXTO].sort().join()) {
@@ -90,15 +107,26 @@ export function planDeTextos(textos: unknown): Record<RolTexto, PlanTexto> {
     if (!isObject(t)) throw new Error(`textos.${rol}: no es un objeto`)
     const { tipografia, caja, espaciado } = t
     if (tipografia !== 'titular' && tipografia !== 'texto') throw new Error(`textos.${rol}.tipografia: ${String(tipografia)}`)
-    if (caja !== 'tratamiento' && caja !== 'como_viene') throw new Error(`textos.${rol}.caja: ${String(caja)}`)
-    if (espaciado !== 'tratamiento' && espaciado !== 'normal') throw new Error(`textos.${rol}.espaciado: ${String(espaciado)}`)
+    if (typeof caja !== 'string' || !(caja === 'tratamiento' || caja === 'como_viene' || CAJAS.has(caja))) {
+      throw new Error(`textos.${rol}.caja: ${String(caja)}`)
+    }
+    if (typeof espaciado !== 'string' || !(espaciado === 'tratamiento' || espaciado === 'normal' || ESPACIADOS.has(espaciado))) {
+      throw new Error(`textos.${rol}.espaciado: ${String(espaciado)}`)
+    }
     if ((caja === 'tratamiento') !== (espaciado === 'tratamiento')) {
       throw new Error(`textos.${rol}: la caja "${caja}" no va con el espaciado "${espaciado}"`)
     }
-    if (tipografia === 'titular' && caja !== 'tratamiento') {
-      throw new Error(`textos.${rol}: /nombre pide tratamiento para la titular, no puede ir "como viene"`)
+    if (caja === 'como_viene') {
+      if (espaciado !== 'normal') throw new Error(`textos.${rol}: la caja "como_viene" no va con el espaciado "${espaciado}"`)
+      if (tipografia === 'titular') throw new Error(`textos.${rol}: /nombre pide tratamiento para la titular, no puede ir "como viene"`)
+      plan[rol] = { tipografia, tratamiento: null }
+    } else if (caja === 'tratamiento') {
+      plan[rol] = { tipografia, tratamiento: 'brief' }
+    } else {
+      const fijo = `${caja}-${espaciado}`
+      if (!TRATAMIENTOS.has(fijo)) throw new Error(`textos.${rol}: "${fijo}" no es uno de los 7 tratamientos`)
+      plan[rol] = { tipografia, tratamiento: fijo as TratamientoTexto }
     }
-    plan[rol] = { tipografia, conTratamiento: caja === 'tratamiento' }
   }
   return plan
 }
@@ -106,6 +134,7 @@ export function planDeTextos(textos: unknown): Record<RolTexto, PlanTexto> {
 const TEXTO_DE: Readonly<Record<RolTexto, (logo: Logo) => string>> = {
   nombre: (logo) => logo.brand_name,
   tagline: (logo) => logo.tagline,
+  sello_nombre: (logo) => logo.brand_name,
   sello: (logo) => logo.texto_sello,
 }
 
@@ -115,30 +144,25 @@ export interface PedidoNombre {
   body: Record<string, string | number>
 }
 
-/** The 3 requests of a logo. The text is the one of the brief; the pairs are the board's (the client says which). */
+/** The 4 requests of a logo. The text is the one of the brief; the pairs are the board's (the client says which). */
 export function armarPedidos(plan: Record<RolTexto, PlanTexto>, logo: Logo, pares: { titular: number; texto: number }): PedidoNombre[] {
-  return ROLES_TEXTO.map((rol) => ({
-    rol,
-    body: {
-      par: plan[rol].tipografia === 'titular' ? pares.titular : pares.texto,
-      texto: TEXTO_DE[rol](logo),
-      rol: plan[rol].tipografia,
-      ...(plan[rol].conTratamiento ? { tratamiento: logo.tratamiento_texto } : {}),
-    },
-  }))
+  return ROLES_TEXTO.map((rol) => {
+    const tratamiento = plan[rol].tratamiento === 'brief' ? logo.tratamiento_texto : plan[rol].tratamiento
+    return {
+      rol,
+      body: {
+        par: plan[rol].tipografia === 'titular' ? pares.titular : pares.texto,
+        texto: TEXTO_DE[rol](logo),
+        rol: plan[rol].tipografia,
+        ...(tratamiento === null ? {} : { tratamiento }),
+      },
+    }
+  })
 }
 
 // ─── The answer of /nombre ──────────────────────────────────────────────────
 
-const TRATAMIENTOS: ReadonlySet<string> = new Set<TratamientoTexto>([
-  'mayusculas-ajustado',
-  'mayusculas-normal',
-  'mayusculas-amplio',
-  'minusculas-ajustado',
-  'minusculas-normal',
-  'titulo-ajustado',
-  'titulo-normal',
-])
+
 const MAX_GLIFOS = 200
 const MAX_D = 100_000
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
@@ -151,10 +175,19 @@ function leerGlifo(value: unknown): NombreGlifo | null {
   return { texto, x, avance, d }
 }
 
-/** The 200 of /nombre cut down to what armarLogo uses, or null if it is not what /nombre promises (nombre.nombre()). */
-export function leerContornos(data: Record<string, unknown> | null, rol: 'titular' | 'texto'): NombreContornos | null {
+/**
+ * The 200 of /nombre cut down to what armarLogo uses, or null if it is not what /nombre promises (nombre.nombre()). With
+ * `tratamiento` (what was asked for; null = "como viene"), an answer with another one is not usable either: the seal is always
+ * mayusculas-amplio and the web does not take it on the word of whoever answers.
+ */
+export function leerContornos(
+  data: Record<string, unknown> | null,
+  rol: 'titular' | 'texto',
+  tratamiento?: TratamientoTexto | null,
+): NombreContornos | null {
   if (data === null || data.rol !== rol || typeof data.texto !== 'string' || data.texto.length === 0) return null
   if (data.tratamiento !== null && (typeof data.tratamiento !== 'string' || !TRATAMIENTOS.has(data.tratamiento))) return null
+  if (tratamiento !== undefined && data.tratamiento !== tratamiento) return null
   if (data.unidades_em !== 1000 || data.fill_rule !== 'nonzero') return null
   if (!Array.isArray(data.glifos) || data.glifos.length === 0 || data.glifos.length > MAX_GLIFOS) return null
   const glifos: NombreGlifo[] = []
@@ -176,7 +209,7 @@ export function leerContornos(data: Record<string, unknown> | null, rol: 'titula
   }
 }
 
-// ─── The 3 calls ────────────────────────────────────────────────────────────
+// ─── The 4 calls ────────────────────────────────────────────────────────────
 
 /** One call to /nombre, for the log: never the text, the URL, a key or a glyph. */
 export interface LlamadaNombre {
@@ -188,7 +221,14 @@ export interface LlamadaNombre {
 }
 
 export type NombreResult =
-  | { kind: 'ok'; nombre: NombreContornos; tagline: NombreContornos; sello: NombreContornos; llamadas: LlamadaNombre[] }
+  | {
+      kind: 'ok'
+      nombre: NombreContornos
+      tagline: NombreContornos
+      sello_nombre: NombreContornos
+      sello: NombreContornos
+      llamadas: LlamadaNombre[]
+    }
   /** A 400 of /nombre that is not about the text: our request is wrong */
   | { kind: 'error_pedido'; llamadas: LlamadaNombre[] }
   /** The font of the pair has no glyph for a character of the text (the AI wrote it) */
@@ -222,12 +262,12 @@ async function pedirUno(pedido: PedidoNombre, settings: NombreSettings, deadline
     return { llamada: nota(codigo === 'glifo_faltante' ? 'glifo_faltante' : 'error_pedido', 400, codigo), contornos: null }
   }
   if (respuesta.status !== 200) return { llamada: nota('http', respuesta.status, null), contornos: null }
-  const contornos = leerContornos(data, pedido.body.rol as 'titular' | 'texto')
+  const contornos = leerContornos(data, pedido.body.rol as 'titular' | 'texto', (pedido.body.tratamiento as TratamientoTexto | undefined) ?? null)
   if (contornos === null) return { llamada: nota('respuesta', 200, null), contornos: null }
   return { llamada: nota('ok', 200, null), contornos }
 }
 
-/** The 3 calls together. One that fails throws the whole logo away: with a name, tagline or seal missing there is nothing to assemble. */
+/** The 4 calls together. One that fails throws the whole logo away: with a name, tagline or seal missing there is nothing to assemble. */
 export async function pedirNombres(
   pedidos: PedidoNombre[],
   settings: NombreSettings,
@@ -239,9 +279,7 @@ export async function pedirNombres(
   const hubo = (resultado: LlamadaNombre['resultado']) => llamadas.some((l) => l.resultado === resultado)
   if (hubo('error_pedido')) return { kind: 'error_pedido', llamadas }
   if (hubo('glifo_faltante')) return { kind: 'glifo_faltante', llamadas }
-  const [nombre, tagline, sello] = unas.map((u) => u.contornos)
-  if (nombre === null || tagline === null || sello === null || nombre === undefined || tagline === undefined || sello === undefined) {
-    return { kind: 'no_disponible', llamadas }
-  }
-  return { kind: 'ok', nombre, tagline, sello, llamadas }
+  const [nombre, tagline, sello_nombre, sello] = unas.map((u) => u.contornos)
+  if (!nombre || !tagline || !sello_nombre || !sello) return { kind: 'no_disponible', llamadas }
+  return { kind: 'ok', nombre, tagline, sello_nombre, sello, llamadas }
 }

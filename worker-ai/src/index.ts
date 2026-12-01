@@ -8,7 +8,7 @@
  *   POST /logo { clientId, turnstileToken, logo, logo_token }
  *     -> { opciones (1 to 4), backend, grillas, remaining, resetAt } (W6, step 9; the quota is the logo one)
  *   POST /logo-nombre { clientId, turnstileToken, logo, logo_token, par_titular, par_texto }
- *     -> { nombre, tagline, sello, remaining, resetAt } (W6, step 12c; contours from /nombre of modal-logo; its own quota)
+ *     -> { nombre, tagline, sello_nombre, sello, remaining, resetAt } (W6, step 12c; contours from /nombre of modal-logo; its own quota)
  *   GET /quota?clientId= -> { remaining, resetAt }
  *
  * The secrets live in GEMINI_API_KEY, TURNSTILE_SECRET_KEY, IP_HASH_SECRET, LOGO_SIGNING_SECRET, MODAL_KEY and
@@ -662,7 +662,13 @@ async function handleLogoNombre(request: Request, env: Env): Promise<Response> {
 
   switch (resultado.kind) {
     case 'ok': {
-      const response: LogoNombreResponse = { nombre: resultado.nombre, tagline: resultado.tagline, sello: resultado.sello, ...quota }
+      const response: LogoNombreResponse = {
+        nombre: resultado.nombre,
+        tagline: resultado.tagline,
+        sello_nombre: resultado.sello_nombre,
+        sello: resultado.sello,
+        ...quota,
+      }
       return json(response)
     }
     case 'glifo_faltante':

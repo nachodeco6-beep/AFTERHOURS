@@ -14,13 +14,17 @@ export interface ParesTablero {
 }
 
 /**
- * The outlined texts of a project (plan_W6.md, section 13): the name, the tagline and the seal as /logo-nombre drew them, with
- * the key of what they were drawn for (`claveGlifos`), so that they are asked for again only when that changes.
+ * The outlined texts of a project (plan_W6.md, section 13): the name, the tagline, and the name and the text of the seal as
+ * /logo-nombre drew them, with the key of what they were drawn for (`claveGlifos`), so that they are asked for again only when
+ * that changes.
  */
 export interface SavedGlifos {
   clave: string
   nombre: NombreContornos
   tagline: NombreContornos
+  /** The brand name in the top arc of the seal: always mayusculas-amplio (Nacho, 30/11) */
+  sello_nombre: NombreContornos
+  /** The seal text in the bottom arc: always mayusculas-amplio */
   sello: NombreContornos
 }
 
@@ -179,7 +183,16 @@ export function leerContornos(v: unknown): NombreContornos | null {
 
 /** The font setup `textos` of logo_plantillas.json as one short text: if Nacho changes a line of it, the glyphs drawn before are out of date. */
 const textosClave = (textos: typeof PLANTILLAS.textos): string =>
-  (['nombre', 'tagline', 'sello'] as const).map((rol) => `${textos[rol].tipografia}/${textos[rol].caja}/${textos[rol].espaciado}`).join(';')
+  (['nombre', 'tagline', 'sello_nombre', 'sello'] as const).map((rol) => `${textos[rol].tipografia}/${textos[rol].caja}/${textos[rol].espaciado}`).join(';')
+
+/**
+ * The treatment a text of the seal is ALWAYS drawn with (`textos` of logo_plantillas.json: fixed box and spacing, "mayusculas-amplio"
+ * today), or null if that text follows the brief or goes "como viene". The answer of /logo-nombre is not taken with another one.
+ */
+export function tratamientoFijo(rol: 'sello_nombre' | 'sello', textos: typeof PLANTILLAS.textos = PLANTILLAS.textos): string | null {
+  const t = textos[rol]
+  return t.caja === 'tratamiento' || t.caja === 'como_viene' ? null : `${t.caja}-${t.espaciado}`
+}
 
 /**
  * What the outlined texts depend on: the 4 texts and the treatment of the (signed) brief, the two pairs of the board, and the
@@ -194,6 +207,7 @@ export function leerGlifosGuardados(v: unknown): SavedGlifos | null {
   if (!isObj(v) || !str(v.clave) || v.clave === '') return null
   const nombre = leerContornos(v.nombre)
   const tagline = leerContornos(v.tagline)
+  const selloNombre = leerContornos(v.sello_nombre)
   const sello = leerContornos(v.sello)
-  return nombre && tagline && sello ? { clave: v.clave, nombre, tagline, sello } : null
+  return nombre && tagline && selloNombre && sello ? { clave: v.clave, nombre, tagline, sello_nombre: selloNombre, sello } : null
 }
