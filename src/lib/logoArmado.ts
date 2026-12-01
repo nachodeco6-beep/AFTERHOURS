@@ -271,13 +271,20 @@ export function contraste(a: string, b: string): number {
   return (la + 0.05) / (lb + 0.05)
 }
 
+/** Una paleta para elegir el más oscuro y el más claro tiene al menos 2 colores (con 1, reduce() no miraría ni su color). */
+function paletaDeDos(colores: string[]): void {
+  if (colores.length < 2) throw new Error(`la paleta necesita al menos 2 colores (tiene ${colores.length})`)
+}
+
 /** El primero de menor luminancia (como min() de Python). */
 export function masOscuro(colores: string[]): string {
+  paletaDeDos(colores)
   return colores.reduce((m, c) => (lum(c) < lum(m) ? c : m))
 }
 
 /** El primero de mayor luminancia (como max() de Python). */
 export function masClaro(colores: string[]): string {
+  paletaDeDos(colores)
   return colores.reduce((m, c) => (lum(c) > lum(m) ? c : m))
 }
 

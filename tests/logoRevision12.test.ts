@@ -378,3 +378,12 @@ test('P6: a token of only spaces is not a token, in storage, in a proposal and i
     assert.equal(store.getSnapshot().guardado, null, `restaurar: ${que}`)
   }
 })
+
+test('P2: a palette of one color is refused by the preview with a clear error, like an empty one', () => {
+  const { store } = storeConReloj(fakeWorker(() => respond(200, OK)).fn)
+  store.restaurar(guardado({ elegida: OPCIONES[0], ofrecidas: [OPCIONES[0].dhash] }))
+  assert.throws(() => store.vista(['#000000']), /al menos 2 colores/)
+  assert.throws(() => store.descarga(['#000000']), /al menos 2 colores/)
+  assert.throws(() => store.vista([]), /paleta/)
+  assert.ok(store.vista(PALETA))
+})

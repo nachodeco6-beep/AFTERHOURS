@@ -9,6 +9,7 @@ import { useAiProposal } from '../hooks/useAiProposal'
 import { useBoardData } from '../hooks/useBoardData'
 import { useStudio, DEFAULT_INCLUDE } from '../hooks/useStudio'
 import { PALETTES } from '../data/palettes'
+import { MENSAJE_LOGO_VENCIDO } from '../lib/aiApi'
 import { AI_API_URL, TURNSTILE_SITE_KEY } from '../lib/aiConfig'
 import { pairById } from '../lib/pairing'
 import { MIN_SELECTION } from '../lib/select'
@@ -190,6 +191,11 @@ export function AiDemo() {
         {logo.motivo && <> ({logo.motivo})</>} · cupo de logos:{' '}
         {logo.cupo ? `${logo.cupo.remaining} · vuelve ${logo.cupo.resetAt ?? '—'}` : 'se sabe con la primera respuesta'}
       </p>
+      {(logo.motivo === 'token-vencido' || (logo.estado.status === 'error' && logo.estado.code === 'logo_token_invalid')) && (
+        <p>
+          <em>{MENSAJE_LOGO_VENCIDO}</em>
+        </p>
+      )}
       <button type="button" onClick={() => void logo.pedir()} disabled={!logo.available || !logo.puedePedir}>
         Pedir logo
       </button>

@@ -787,3 +787,13 @@ test('12c: los círculos del sello son una sola clave del JSON, hoy "ninguno": c
   }
   assert.doesNotThrow(() => armarLogo(entrada('cuadrado')))
 })
+
+test('P2: masOscuro and masClaro need at least 2 colors and say so, not hand back the only one unchecked', () => {
+  for (const f of [masOscuro, masClaro]) {
+    assert.throws(() => f([]), /al menos 2 colores/)
+    assert.throws(() => f(['#000000']), /al menos 2 colores/)
+    assert.throws(() => f(['"/><script>']), /al menos 2 colores/, 'ni un color roto pasa de largo por ser el único')
+  }
+  assert.equal(masOscuro(['#808080', '#000000']), '#000000')
+  assert.equal(masClaro(['#808080', '#FFFFFF']), '#FFFFFF')
+})

@@ -116,11 +116,14 @@ test('an error without quota fields leaves remaining and resetAt as null', async
   })
 })
 
-test('an unknown error body falls back by status: 429 is quota, the rest bad_response', async () => {
+test('an unknown error body falls back by status: 429 is quota, 502/503/504 are ai_unavailable, the rest bad_response', async () => {
   const { fn: f429 } = fakeFetch(respond(429, { whatever: true }))
   await assert.rejects(generate(request, transport(f429)), failsWith('quota_exceeded'))
   const { fn: f500 } = fakeFetch(respond(500, 'plain text'))
   await assert.rejects(generate(request, transport(f500)), failsWith('bad_response'))
+  // revision de Gemini del paso 12 (P3): una caida del borde de Cloudflare (502/503/504) no es una respuesta rota del Worker
+  const { fn: f503 } = fakeFetch(respond(503, undefined))
+  await assert.rejects(generate(request, transport(f503)), failsWith('ai_unavailable'))
 })
 
 test('a connection error is network', async () => {
@@ -565,4 +568,81 @@ test('the logo_token never appears in a URL or in any console output of /logo-no
   } finally {
     mock.restoreAll()
   }
+})
+
+// ─── Revisión de Gemini del paso 12 (P3) y el texto de Nacho del logo vencido ───────────────────────
+
+test('P3: a /logo answer whose remaining is not a count of attempts (negative, decimal, NaN, infinite, text) is bad_response', async () => {
+  for (const remaining of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, '3']) {
+    const { fn } = fakeFetch(respond(200, { ...logoOk, remaining }))
+    await assert.rejects(generateLogo(logoReq, transport(fn)), failsWith('bad_response'), String(remaining))
+  }
+  const { fn } = fakeFetch(respond(200, { ...logoOk, remaining: 7 }))
+  assert.equal((await generateLogo(logoReq, transport(fn))).remaining, 7)
+})
+
+test('P3: the same for the remaining of /logo-nombre', async () => {
+  for (const remaining of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, '3']) {
+    const { fn } = fakeFetch(respond(200, { ...nombreOk, remaining }))
+    await assert.rejects(generateLogoNombre(nombreReq, transport(fn)), failsWith('bad_response'), String(remaining))
+  }
+  const { fn } = fakeFetch(respond(200, { ...nombreOk, remaining: 0 }))
+  assert.equal((await generateLogoNombre(nombreReq, transport(fn))).remaining, 0)
+})
+
+test('P3: options with the same fingerprint are bad_response (the page keys them by it)', async () => {
+  const { fn } = fakeFetch(respond(200, { ...logoOk, opciones: [opcionReal(0), opcionReal(1), opcionReal(0)] }))
+  await assert.rejects(generateLogo(logoReq, transport(fn)), failsWith('bad_response'))
+  const distintas = fakeFetch(respond(200, logoOk))
+  assert.equal((await generateLogo(logoReq, transport(distintas.fn))).opciones.length, 3)
+})
+
+test('P3: an option whose texture is not the one the logo asked for is bad_response', async () => {
+  const rough = (i: 0 | 1 | 2) => opcionReal(i, { textura: 'rough' })
+  const { fn } = fakeFetch(respond(200, { ...logoOk, opciones: [opcionReal(0), rough(1)] }))
+  await assert.rejects(generateLogo(logoReq, transport(fn)), failsWith('bad_response'), 'pidio clean y llega una rough')
+  const roughReq = { ...logoReq, logo: { ...LOGO_BRIEF, texture: 'rough' as const } }
+  const otra = fakeFetch(respond(200, { ...logoOk, opciones: [opcionReal(0)] }))
+  await assert.rejects(generateLogo(roughReq, transport(otra.fn)), failsWith('bad_response'), 'pidio rough y llega una clean')
+  const buena = fakeFetch(respond(200, { ...logoOk, opciones: [rough(0), rough(1)] }))
+  assert.equal((await generateLogo(roughReq, transport(buena.fn))).opciones.length, 2)
+})
+
+test('P3: 502, 503 and 504 without an error body the web knows are ai_unavailable in every endpoint; 500 and 403 stay bad_response', async () => {
+  const llamadas: [string, (t: AiTransport) => Promise<unknown>][] = [
+    ['generate', (t) => generate(request, t)],
+    ['generateLogo', (t) => generateLogo(logoReq, t)],
+    ['generateLogoNombre', (t) => generateLogoNombre(nombreReq, t)],
+    ['getQuota', (t) => getQuota(request.clientId, t)],
+  ]
+  const cuerpos: [string, unknown][] = [
+    ['no es JSON', undefined],
+    ['JSON sin error', { whatever: true }],
+    ['codigo que no conocemos', { error: { code: 'rayo', message: 'x' } }],
+  ]
+  for (const [nombre, llamar] of llamadas) {
+    for (const [que, cuerpo] of cuerpos) {
+      for (const status of [502, 503, 504]) {
+        const { fn } = fakeFetch(respond(status, cuerpo))
+        await assert.rejects(llamar(transport(fn)), failsWith('ai_unavailable'), `${nombre} ${status} (${que})`)
+      }
+      for (const status of [403, 500]) {
+        const { fn } = fakeFetch(respond(status, cuerpo))
+        await assert.rejects(llamar(transport(fn)), failsWith('bad_response'), `${nombre} ${status} (${que})`)
+      }
+    }
+  }
+})
+
+// El texto de Nacho (30/11) para el logo vencido: una sola vez, para el 403 de /logo y el de /logo-nombre.
+const TEXTO_LOGO_VENCIDO =
+  'Se venció el tiempo para pedir el logo de esta propuesta. Generá la propuesta de nuevo para pedirlo (usa uno de tus intentos). No se descontó tu logo del día.'
+
+test('the expired-logo text of Nacho is what the visitor reads for a 403 logo_token_invalid, on /logo and on /logo-nombre', async () => {
+  assert.equal(new AiFailure('logo_token_invalid').message, TEXTO_LOGO_VENCIDO)
+  const quien = (err: unknown) => err instanceof AiFailure && err.code === 'logo_token_invalid' && err.message === TEXTO_LOGO_VENCIDO
+  const { fn } = fakeFetch(respond(403, { error: { code: 'logo_token_invalid', message: 'texto del Worker, que la web no muestra' } }))
+  await assert.rejects(generateLogo(logoReq, transport(fn)), quien)
+  await assert.rejects(generateLogoNombre(nombreReq, transport(fn)), quien)
+  assert.notEqual(new AiFailure('captcha_failed').message, TEXTO_LOGO_VENCIDO, 'solo el logo vencido lleva este texto')
 })

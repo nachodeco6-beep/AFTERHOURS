@@ -45,6 +45,14 @@ export const NOMBRE_CLIENT_TIMEOUT_MS = 20_000
 
 export type AiFailureCode = AiErrorCode | 'network' | 'bad_response' | 'not_configured' | 'timeout'
 
+/**
+ * What the visitor reads when the time to ask for the logo of a proposal is over: the 403 `logo_token_invalid` of /logo and of
+ * /logo-nombre, and the state `token-vencido` of the logo. The wording is Nacho's (30/11). Exported so the UI shows the same
+ * text for the state as for the error.
+ */
+export const MENSAJE_LOGO_VENCIDO =
+  'Se venció el tiempo para pedir el logo de esta propuesta. Generá la propuesta de nuevo para pedirlo (usa uno de tus intentos). No se descontó tu logo del día.'
+
 /** What the visitor reads, per error code. The final wording is Nacho's (W3b). */
 const MESSAGES: Record<AiFailureCode, string> = {
   invalid_params: 'El concepto tiene que tener entre 3 y 500 caracteres.',
@@ -55,7 +63,7 @@ const MESSAGES: Record<AiFailureCode, string> = {
   missing_config: 'Al Worker de IA le falta configuración. Revisá sus variables.',
   ai_invalid_output: 'La IA no logró armar una propuesta válida. Probá de nuevo en un rato.',
   ai_unavailable: 'La IA no está disponible en este momento. El resto de la página sigue andando.',
-  logo_token_invalid: 'Este logo no es el que propuso la IA o ya venció. Generá la propuesta de nuevo.',
+  logo_token_invalid: MENSAJE_LOGO_VENCIDO,
   captcha_failed: 'No pudimos verificar que sos una persona. Recargá la página y probá de nuevo.',
   quota_exceeded: 'Usaste tus generaciones de hoy.',
   global_limit: 'La IA llegó a su límite diario. El resto de la página sigue andando.',
@@ -159,8 +167,13 @@ async function failureOf(res: Response): Promise<AiFailure> {
   const body: unknown = await res.json().catch(() => null)
   const err = errorOf(body)
   if (err) return new AiFailure(err.code, quotaOf(body as Record<string, unknown>))
-  return new AiFailure(res.status === 429 ? 'quota_exceeded' : 'bad_response')
+  // no error body we know: the status says what it can. 502/503/504 is Cloudflare's edge or the Worker being down, not a broken answer.
+  if (res.status === 429) return new AiFailure('quota_exceeded')
+  return new AiFailure(res.status === 502 || res.status === 503 || res.status === 504 ? 'ai_unavailable' : 'bad_response')
 }
+
+/** A count of attempts left: a whole number, not negative (the Worker never says anything else). */
+const esCupo = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0
 
 /**
  * One generation. Resolves with the Worker's answer (a brandbook, or
@@ -194,10 +207,12 @@ function usableLogoResponse(body: Record<string, unknown>, logo: LogoRequest['lo
   const raw = body.opciones
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > 4) return null
   const opciones = raw.map(leerOpcion)
-  if (opciones.some((o) => o === null || !opcionEditable(o, logo))) return null
+  // each one opens in the editor and has the texture that was asked for; no two are the same (the page keys them by fingerprint)
+  if (opciones.some((o) => o === null || o.textura !== logo.texture || !opcionEditable(o, logo))) return null
+  if (new Set(opciones.map((o) => o?.dhash)).size !== opciones.length) return null
   if (body.backend !== 'workers-ai' && body.backend !== 'modal') return null
   if (body.grillas !== 1 && body.grillas !== 2) return null
-  if (typeof body.remaining !== 'number' || !(str(body.resetAt) || body.resetAt === null)) return null
+  if (!esCupo(body.remaining) || !(str(body.resetAt) || body.resetAt === null)) return null
   return { opciones: opciones as LogoResponse['opciones'], backend: body.backend, grillas: body.grillas, remaining: body.remaining, resetAt: body.resetAt }
 }
 
@@ -226,7 +241,7 @@ function usableLogoNombreResponse(body: Record<string, unknown>): LogoNombreResp
   const tagline = leerContornos(body.tagline)
   const sello = leerContornos(body.sello)
   if (nombre === null || tagline === null || sello === null) return null
-  if (typeof body.remaining !== 'number' || !(str(body.resetAt) || body.resetAt === null)) return null
+  if (!esCupo(body.remaining) || !(str(body.resetAt) || body.resetAt === null)) return null
   return { nombre, tagline, sello, remaining: body.remaining, resetAt: body.resetAt }
 }
 
