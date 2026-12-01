@@ -162,7 +162,7 @@ export function TypeLab({ board, auto, pair, fontsReady, tags, notes, onChange, 
               </button>
             )}
           </div>
-          <div role="radiogroup" aria-labelledby="mode-label" className="mt-3 grid border border-line sm:grid-cols-3">
+          <div role="radiogroup" aria-labelledby="mode-label" className="mt-3 grid border border-line sm:grid-cols-3 lg:max-[1420px]:grid-cols-1">
             {MODES.map((m) => (
               <button
                 key={m.id}
@@ -173,7 +173,7 @@ export function TypeLab({ board, auto, pair, fontsReady, tags, notes, onChange, 
                 className={`flex flex-col items-start gap-0.5 px-2.5 py-2 text-left transition-colors sm:px-3 ${mode === m.id ? 'bg-bone text-ink' : 'text-mute hover:text-bone'}`}
               >
                 <span className="label">{m.label}</span>
-                <span className={`label-sm normal-case tracking-normal ${mode === m.id ? 'text-ink/70' : 'text-dim'}`}>{m.hint}</span>
+                <span className={`label-sm sm:tracking-[0.06em] lg:max-[1420px]:tracking-[0.16em] ${mode === m.id ? 'text-ink/70' : 'text-dim'}`}>{m.hint}</span>
               </button>
             ))}
           </div>

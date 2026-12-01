@@ -253,7 +253,7 @@ export function ColorExplore({ onUseInBoard }: Props) {
               >
                 <Shuffle className="size-3.5" aria-hidden="true" />
                 <span className="label">Otra</span>
-                <kbd className="label-sm hidden border border-ink/30 px-1 normal-case sm:inline">Espacio</kbd>
+                <kbd className="label-sm hidden border border-ink/30 px-1 sm:inline">Espacio</kbd>
               </button>
               <button
                 type="button"
