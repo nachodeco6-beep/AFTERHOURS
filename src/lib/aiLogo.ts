@@ -307,7 +307,7 @@ export function createLogoStore({ transport, clientId, ahora = Date.now }: LogoS
   const vista = (colores: string[]): VistaLogo | null => {
     const e = elegida()
     if (!e) return null
-    if (colores.length === 0) throw new Error('la paleta no tiene colores')
+    // a palette of fewer than 2 colors is refused by masOscuro/masClaro, with its own error
     const oscuro = masOscuro(colores)
     const claro = masClaro(colores)
     const color = oscuro.toLowerCase()
@@ -416,11 +416,11 @@ export function createLogoStore({ transport, clientId, ahora = Date.now }: LogoS
     },
 
     async armar(getTurnstile, nuevos) {
-      const cambio = cambiarPares(nuevos)
+      cambiarPares(nuevos)
       soltarCuposVencidos() // the clock is looked at now, as in pedir
       // what it does not ask for still has to tell the listeners if the pairs it was given changed what is current, or if the clock did
       const sinPedir = () => {
-        if (cambio || snapshotViejo()) publicar()
+        if (snapshotViejo()) publicar()
       }
       if (guardado === null || guardado.elegida === null) return sinPedir()
       if (estadoGlifos() === 'vigentes') return sinPedir() // the same name, tagline, treatment and pairs: nothing to ask

@@ -328,7 +328,7 @@ test('a 200 the web cannot use is bad_response: no options, too many, a broken o
   const chica16 = opcionReal(0).chica['16']
   const bad: [string, unknown][] = [
     ['sin opciones', mutate({ opciones: [] })],
-    ['5 opciones', mutate({ opciones: [0, 1, 2, 0, 1].map((i) => opcionReal(i as 0 | 1 | 2)) })],
+    ['5 opciones', mutate({ opciones: [0, 1, 2, 3, 4].map((i) => opcionReal((i % 3) as 0 | 1 | 2, { dhash: String(i).repeat(16) })) })],
     ['opciones que no son una lista', mutate({ opciones: 'rayo' })],
     ['dhash roto', mutate({ opciones: [roto({ dhash: 'xyz' })] })],
     ['caso desconocido', mutate({ opciones: [roto({ caso: 'redondo' })] })],

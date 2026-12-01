@@ -387,3 +387,17 @@ test('P2: a palette of one color is refused by the preview with a clear error, l
   assert.throws(() => store.vista([]), /paleta/)
   assert.ok(store.vista(PALETA))
 })
+
+test('P1: after the reset time, switching board gives /logo-nombre a store that can assemble, with its quota unknown again', async () => {
+  const { fn } = fakeWorker(() => falla('quota_exceeded', 429, { remaining: 0, resetAt: RESET }))
+  const { store, reloj } = storeConReloj(fn)
+  store.restaurar(guardado({ elegida: OPCIONES[0], ofrecidas: [OPCIONES[0].dhash] }))
+  await store.armar(turnstile().get, PARES)
+  assert.deepEqual(store.getSnapshot().cupoNombre, { remaining: 0, resetAt: RESET })
+  reloj.ahora = RESET_MS + 1000
+  store.restaurar(guardado({ brief: { ...LOGO_BRIEF, brand_name: 'Otra marca' }, elegida: OPCIONES[0], ofrecidas: [OPCIONES[0].dhash] }))
+  const s = store.getSnapshot()
+  assert.deepEqual(s.nombre, { status: 'idle' })
+  assert.equal(s.cupoNombre, null, 'un cupo de 0 que ya se reinició no se muestra')
+  assert.equal(s.puedeArmar, true)
+})
